@@ -4356,6 +4356,33 @@ export type Database = {
           },
         ]
       }
+      strategic_action_job_conflict_audit: {
+        Row: {
+          created_at: string
+          id: string
+          kept_execution_id: string | null
+          project_id: string | null
+          reason: string
+          released_execution_id: string
+        }
+        Insert: {
+          created_at?: string
+          id?: string
+          kept_execution_id?: string | null
+          project_id?: string | null
+          reason: string
+          released_execution_id: string
+        }
+        Update: {
+          created_at?: string
+          id?: string
+          kept_execution_id?: string | null
+          project_id?: string | null
+          reason?: string
+          released_execution_id?: string
+        }
+        Relationships: []
+      }
       strategic_action_jobs: {
         Row: {
           created_at: string
@@ -5069,6 +5096,18 @@ export type Database = {
       enqueue_email: {
         Args: { payload: Json; queue_name: string }
         Returns: number
+      }
+      ensure_strategic_monthly_campaign: {
+        Args: {
+          p_name?: string
+          p_planning_month: string
+          p_strategic_node_id: string
+        }
+        Returns: {
+          execution_id: string
+          project_id: string
+          project_name: string
+        }[]
       }
       fn_record_timeline_event: {
         Args: {

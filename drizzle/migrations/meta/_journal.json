@@ -43,6 +43,20 @@
       "when": 1795525832583,
       "tag": "0005_add_project_to_strategic_action_jobs",
       "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "7",
+      "when": 1796064364671,
+      "tag": "0006_strategic_monthly_campaigns",
+      "breakpoints": true
+    },
+    {
+      "idx": 7,
+      "version": "7",
+      "when": 1796064372211,
+      "tag": "0007_add_awaiting_post_stage",
+      "breakpoints": true
     }
   ]
 }
