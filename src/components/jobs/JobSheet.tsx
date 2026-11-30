@@ -79,6 +79,7 @@ import { ScrollArea } from "@/components/ui/scroll-area";
 import { Separator } from "@/components/ui/separator";
 import { AttachmentViewer } from "@/components/AttachmentViewer";
 import { FileThumbnail } from "@/components/FileThumbnail";
+import { JobDescriptionEditor } from "@/components/jobs/JobDescriptionEditor";
 import {
   Command,
   CommandEmpty,
@@ -826,13 +827,14 @@ export function JobSheet({
                         <FileText className="size-3.5 text-muted-foreground" /> Briefing & Descrição
                       </Label>
                     </div>
-                    <Textarea
-                      rows={6}
+                    <JobDescriptionEditor
                       value={observations}
-                      onChange={(e) => setObservations(e.target.value)}
-                      onBlur={() => observations !== job.description && updateMut.mutate({ description: observations } as any)}
-                      placeholder="Descreva o escopo, orientações e objetivos deste job..."
-                      className="text-xs font-normal leading-relaxed bg-muted/20 border-border/60 resize-y rounded-md"
+                      onChange={setObservations}
+                      onBlur={() =>
+                        observations !== (job.description || "") &&
+                        updateMut.mutate({ description: observations } as any)
+                      }
+                      minHeight="min-h-[360px]"
                     />
                   </div>
 

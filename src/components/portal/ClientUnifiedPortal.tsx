@@ -25,6 +25,7 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { toast } from "sonner";
+import { descriptionToPlainText } from "@/lib/job-description";
 
 export interface UnifiedPortalProps {
   slug: string;
@@ -450,7 +451,7 @@ export function ClientUnifiedPortal({
                         <div>
                           <span className="font-bold text-slate-900 block">{j.title}</span>
                           {j.description && (
-                            <span className="text-slate-500 line-clamp-1">{j.description}</span>
+                            <span className="text-slate-500 line-clamp-1">{descriptionToPlainText(j.description)}</span>
                           )}
                         </div>
                       </div>

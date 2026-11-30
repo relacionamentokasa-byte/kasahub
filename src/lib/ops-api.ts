@@ -201,6 +201,7 @@ export const JOB_STATUS_LABELS: Record<string, { label: string, color: string }>
   review: { label: 'Em Correção', color: '#ffbc45' },
   done: { label: 'Concluído', color: '#22c55e' },
   paused: { label: 'Aguardando Cliente', color: '#f97316' },
+  awaiting_post: { label: 'Aguardando postagem', color: '#8b5cf6' },
 };
 
 
@@ -440,6 +441,7 @@ function stageToStatus(stage: { name?: string | null; is_done?: boolean | null }
   if (stage.is_done) return 'done';
   const n = (stage.name || '').toLowerCase();
   if (n.includes('correç') || n.includes('revis')) return 'review';
+  if (n.includes('postagem')) return 'awaiting_post';
   if (n.includes('aguardando')) return 'paused';
   if (n.includes('andamento')) return 'in_progress';
   if (n.includes('nova') || n.includes('demanda')) return 'not_started';
@@ -451,7 +453,11 @@ function statusToStageId(status: string, stages: Array<{ id: string; name: strin
   switch (status) {
     case 'done': return find(s => !!s.is_done);
     case 'review': return find(s => (s.name || '').toLowerCase().includes('correç') || (s.name || '').toLowerCase().includes('revis'));
-    case 'paused': return find(s => (s.name || '').toLowerCase().includes('aguardando'));
+    case 'paused': return find(s => {
+      const name = (s.name || '').toLowerCase();
+      return name.includes('aguardando') && !name.includes('postagem');
+    });
+    case 'awaiting_post': return find(s => (s.name || '').toLowerCase().includes('postagem'));
     case 'in_progress': return find(s => (s.name || '').toLowerCase().includes('andamento'));
     case 'not_started': {
       const sorted = [...stages].filter(s => !s.is_done).sort((a, b) => (a.order_index ?? 0) - (b.order_index ?? 0));

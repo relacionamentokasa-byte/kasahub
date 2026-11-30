@@ -21,6 +21,7 @@ import { X, Paperclip, FileUp, Loader2, Briefcase } from "lucide-react";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
+import { JobDescriptionEditor } from "@/components/jobs/JobDescriptionEditor";
 import { Button } from "@/components/ui/button";
 import {
   Select,
@@ -730,13 +731,10 @@ export function NewJobDialog({
             <Label className="text-[10px] font-mono-kasa uppercase tracking-wider text-muted-foreground font-semibold">
               Briefing & Orientações
             </Label>
-            <Textarea
-              id="job-description-field"
+            <JobDescriptionEditor
               value={form.description}
-              onChange={(e) => setForm({ ...form, description: e.target.value })}
-              placeholder="Descreva o escopo, orientações e objetivos deste job..."
-              className="text-xs resize-y min-h-[90px]"
-              rows={4}
+              onChange={(description) => setForm({ ...form, description })}
+              minHeight="min-h-[220px]"
             />
           </div>
 
