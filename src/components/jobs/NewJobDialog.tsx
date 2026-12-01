@@ -76,6 +76,7 @@ export function NewJobDialog({
   const fileInputRef = useRef<HTMLInputElement>(null);
   const [pendingFiles, setPendingFiles] = useState<File[]>([]);
   const [isUploadingFiles, setIsUploadingFiles] = useState(false);
+  const [isUploadingBriefingImage, setIsUploadingBriefingImage] = useState(false);
   const { data: clients = [] } = useQuery({ queryKey: ["clients"], queryFn: fetchClients });
   const { data: services = [] } = useQuery({ queryKey: ["services", { onlyActive: true }], queryFn: () => fetchServices({ onlyActive: true }) });
   const { data: team = [] } = useQuery({ queryKey: ["profiles"], queryFn: fetchProfiles });
@@ -734,6 +735,7 @@ export function NewJobDialog({
             <JobDescriptionEditor
               value={form.description}
               onChange={(description) => setForm({ ...form, description })}
+              onImageUploadStateChange={setIsUploadingBriefingImage}
               minHeight="min-h-[220px]"
             />
           </div>
@@ -817,14 +819,18 @@ export function NewJobDialog({
           </Button>
           <Button
             onClick={() => mut.mutate()}
-            disabled={mut.isPending || isUploadingFiles || !form.title.trim() || !form.client_id}
+            disabled={mut.isPending || isUploadingFiles || isUploadingBriefingImage || !form.title.trim() || !form.client_id}
             size="sm"
             className="h-9 text-xs font-medium gap-1.5"
           >
-            {mut.isPending || isUploadingFiles ? (
+            {mut.isPending || isUploadingFiles || isUploadingBriefingImage ? (
               <>
                 <Loader2 className="size-3.5 animate-spin" />
-                {isUploadingFiles ? "Enviando anexos..." : "Criando..."}
+                {isUploadingBriefingImage
+                  ? "Enviando imagem..."
+                  : isUploadingFiles
+                    ? "Enviando anexos..."
+                    : "Criando..."}
               </>
             ) : form.editorial_post_id ? (
               <>

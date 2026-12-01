@@ -80,6 +80,7 @@ import { Separator } from "@/components/ui/separator";
 import { AttachmentViewer } from "@/components/AttachmentViewer";
 import { FileThumbnail } from "@/components/FileThumbnail";
 import { JobDescriptionEditor } from "@/components/jobs/JobDescriptionEditor";
+import { exportJobBriefingPdf } from "@/lib/job-briefing-export";
 import {
   Command,
   CommandEmpty,
@@ -262,6 +263,7 @@ export function JobSheet({
   const [approvalDialog, setApprovalDialog] = useState<{ url: string; name: string } | null>(null);
   const [coverUploading, setCoverUploading] = useState(false);
   const [coverDragging, setCoverDragging] = useState(false);
+  const [isExportingBriefing, setIsExportingBriefing] = useState(false);
   const coverDropRef = useRef<HTMLDivElement>(null);
 
   // Busca post editorial vinculado para sincronização da capa
@@ -473,6 +475,29 @@ export function JobSheet({
     return data || [];
   }});
   const services = servicesData as any[];
+  const selectedClient = clients.find((client) => client.id === job?.client_id);
+  const selectedProject = projects.find((project) => project.id === job?.project_id);
+
+  const handleExportBriefing = async () => {
+    if (!job) return;
+    setIsExportingBriefing(true);
+    try {
+      await exportJobBriefingPdf({
+        jobTitle: title || job.title,
+        jobCode: job.id.slice(0, 8).toUpperCase(),
+        description: observations,
+        clientName: selectedClient?.company || selectedClient?.name,
+        projectName: selectedProject?.name,
+        planningMonth: job.planning_month || job.period,
+        dueDate: job.due_date,
+      });
+      toast.success("Briefing exportado em PDF.");
+    } catch (error: any) {
+      toast.error(error?.message ?? "Não foi possível exportar o briefing.");
+    } finally {
+      setIsExportingBriefing(false);
+    }
+  };
 
   useEffect(() => {
     if (!job?.id) return;
@@ -578,12 +603,10 @@ export function JobSheet({
         }
       }
 
-      if (imageFiles.length > 0) {
-        if (!isTextInput || imageFiles.length > 0) {
-          e.preventDefault();
-          uploadFiles(imageFiles);
-          toast.info("Imagem colada da área de transferência!");
-        }
+      if (imageFiles.length > 0 && !isTextInput) {
+        e.preventDefault();
+        uploadFiles(imageFiles);
+        toast.info("Imagem adicionada aos anexos.");
       }
     };
 
@@ -780,6 +803,22 @@ export function JobSheet({
               />
             </div>
             <div className="flex items-center gap-2 shrink-0">
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={() => void handleExportBriefing()}
+                disabled={isExportingBriefing}
+                className="h-8 gap-1.5 px-2.5 text-xs"
+              >
+                {isExportingBriefing ? (
+                  <Loader2 className="size-3.5 animate-spin" />
+                ) : (
+                  <Download className="size-3.5" />
+                )}
+                <span className="hidden sm:inline">Exportar briefing</span>
+                <span className="sm:hidden">PDF</span>
+              </Button>
               <button
                 type="button"
                 onClick={onClose}
