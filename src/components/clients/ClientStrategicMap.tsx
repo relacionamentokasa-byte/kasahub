@@ -361,7 +361,6 @@ export function ClientStrategicMap({
   const [positionOverrides, setPositionOverrides] = useState<Record<string, { x: number; y: number }>>({});
   const [planningYearOverride, setPlanningYearOverride] = useState<number | null>(null);
   const [nodeSearch, setNodeSearch] = useState("");
-  const [viewMode, setViewMode] = useState<"compact" | "detail">("compact");
   const [nodeSize, setNodeSize] = useState({ width: 30, height: 15 });
   const dragPositionRef = useRef<Record<string, { x: number; y: number }>>({});
   const dragStartPositionsRef = useRef<Record<string, { x: number; y: number }>>({});
@@ -446,28 +445,22 @@ export function ClientStrategicMap({
     });
     return hidden;
   }, [collapsedDirectionIds, collapsedObjectiveIds, directionIds, edges, objectiveIds]);
-  const compactNodeIds = useMemo(
+  const canvasNodeIds = useMemo(
     () => new Set(nodes.filter((node) => ["objective", "direction", "action"].includes(node.type)).map((node) => node.id)),
     [nodes],
-  );
-  const compactMode = viewMode === "compact" && nodeSearch.trim().length === 0;
-  const compactVisibleNodes = useMemo(
-    () => nodes.filter((node) => compactNodeIds.has(node.id) && !hiddenNodeIds.has(node.id)),
-    [compactNodeIds, hiddenNodeIds, nodes],
   );
   const searchResults = useMemo(() => {
     const query = nodeSearch.trim().toLocaleLowerCase();
     if (!query) return [];
     return nodes
       .filter((node) => `${node.title} ${node.description ?? ""} ${getType(node.type).label}`.toLocaleLowerCase().includes(query))
-      .sort((left, right) => (compactNodeIds.has(right.id) ? 1 : 0) - (compactNodeIds.has(left.id) ? 1 : 0) || left.sort_order - right.sort_order)
+      .sort((left, right) => (canvasNodeIds.has(right.id) ? 1 : 0) - (canvasNodeIds.has(left.id) ? 1 : 0) || left.sort_order - right.sort_order)
       .slice(0, 12);
-  }, [compactNodeIds, nodeSearch, nodes]);
-  const visibleNodes = viewMode === "detail"
-    ? nodes.filter((node) => !hiddenNodeIds.has(node.id))
-    : nodeSearch.trim()
-      ? nodes.filter((node) => searchResults.some((result) => result.id === node.id))
-      : compactVisibleNodes;
+  }, [canvasNodeIds, nodeSearch, nodes]);
+  const visibleNodes = useMemo(
+    () => nodes.filter((node) => canvasNodeIds.has(node.id) && !hiddenNodeIds.has(node.id)),
+    [canvasNodeIds, hiddenNodeIds, nodes],
+  );
   const visibleEdges = useMemo(
     () => edges.filter((edge) => !hiddenNodeIds.has(edge.source_node_id) && !hiddenNodeIds.has(edge.target_node_id) && visibleNodes.some((node) => node.id === edge.source_node_id) && visibleNodes.some((node) => node.id === edge.target_node_id)),
     [edges, hiddenNodeIds, visibleNodes],
@@ -478,7 +471,7 @@ export function ClientStrategicMap({
   const auxiliaryFor = (nodeId: string) => {
     const anchor = nodes.find((node) => node.id === nodeId);
     if (!anchor) return [];
-    if (compactNodeIds.has(nodeId)) {
+    if (canvasNodeIds.has(nodeId)) {
       return nodes.filter((node) => auxiliaryTypes.includes(node.type as (typeof auxiliaryTypes)[number]) && descendantsFrom(nodeId, edges).has(node.id));
     }
 
@@ -1389,10 +1382,6 @@ export function ClientStrategicMap({
             <Input value={nodeSearch} onChange={(event) => setNodeSearch(event.target.value)} placeholder="Buscar no mapa..." aria-label="Buscar elemento no mapa" className="h-8 pr-8 text-xs" />
             {nodeSearch && <button type="button" aria-label="Limpar busca" onClick={() => setNodeSearch("")} className="absolute right-2 top-1/2 -translate-y-1/2 text-xs text-muted-foreground hover:text-foreground">×</button>}
           </div>
-          <div className="flex rounded-md border border-border/70 p-0.5" role="group" aria-label="Modo de visualização">
-            <Button type="button" size="sm" variant={viewMode === "compact" ? "secondary" : "ghost"} className="h-7 px-2 text-[10px]" onClick={() => setViewMode("compact")}>Compacto</Button>
-            <Button type="button" size="sm" variant={viewMode === "detail" ? "secondary" : "ghost"} className="h-7 px-2 text-[10px]" onClick={() => setViewMode("detail")}>Detalhado</Button>
-          </div>
           <Button size="sm" variant={nodes.length === 0 ? "default" : "outline"} onClick={() => void addNode("objective")}><Target className="mr-1.5 size-3.5" /> {nodes.length === 0 ? "Definir objetivo central" : "Adicionar objetivo"}</Button>
 
           {nodes.length > 0 && <Button size="sm" variant="outline" onClick={() => void organizeMap()} disabled={organizing}><LayoutGrid className="mr-1.5 size-3.5" /> {organizing ? "Organizando…" : "Organizar visíveis"}</Button>}
@@ -1408,9 +1397,9 @@ export function ClientStrategicMap({
       <div className="relative">
         {nodeSearch.trim() && <div className="mb-3 rounded-lg border border-border/60 bg-card p-3">
           <div className="mb-2 flex items-center justify-between gap-2"><p className="text-[10px] font-mono-kasa uppercase tracking-wider text-muted-foreground">Resultados da busca</p><span className="text-[10px] text-muted-foreground">{searchResults.length} encontrados</span></div>
-          {searchResults.length > 0 ? <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">{searchResults.map((node) => <button key={node.id} type="button" onClick={() => { selectNode(node); setDrawerOpen(true); }} className="flex min-w-0 items-center gap-2 rounded-md border border-border/60 bg-background px-2.5 py-2 text-left transition-colors hover:border-primary/50 hover:bg-primary/5"><span className={cn("size-2 shrink-0 rounded-full", node.type === "objective" ? "bg-blue-500" : node.type === "direction" ? "bg-orange-500" : node.type === "action" ? "bg-teal-500" : "bg-violet-500")} /><span className="min-w-0"><span className="block truncate text-xs font-medium">{node.title}</span><span className="block text-[9px] text-muted-foreground">{getType(node.type).label}{compactNodeIds.has(node.id) ? " · no canvas" : " · no contexto"}</span></span><ChevronRight className="ml-auto size-3 shrink-0 text-muted-foreground" /></button>)}</div> : <p className="text-xs text-muted-foreground">Nenhum elemento corresponde a essa busca.</p>}
+          {searchResults.length > 0 ? <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">{searchResults.map((node) => <button key={node.id} type="button" onClick={() => { selectNode(node); setDrawerOpen(true); }} className="flex min-w-0 items-center gap-2 rounded-md border border-border/60 bg-background px-2.5 py-2 text-left transition-colors hover:border-primary/50 hover:bg-primary/5"><span className={cn("size-2 shrink-0 rounded-full", node.type === "objective" ? "bg-blue-500" : node.type === "direction" ? "bg-orange-500" : node.type === "action" ? "bg-teal-500" : "bg-violet-500")} /><span className="min-w-0"><span className="block truncate text-xs font-medium">{node.title}</span><span className="block text-[9px] text-muted-foreground">{getType(node.type).label}{canvasNodeIds.has(node.id) ? " · no canvas" : " · no contexto"}</span></span><ChevronRight className="ml-auto size-3 shrink-0 text-muted-foreground" /></button>)}</div> : <p className="text-xs text-muted-foreground">Nenhum elemento corresponde a essa busca.</p>}
         </div>}
-        <div className="mb-2 flex flex-wrap items-center justify-between gap-2 text-[10px] text-muted-foreground"><span>{viewMode === "detail" ? "Visão detalhada: todos os elementos disponíveis" : compactMode ? "Visão compacta: destino, escolhas e trabalhos" : "Busca ativa: elementos localizados"}</span><span>{compactMode ? `${nodes.length - compactVisibleNodes.length} elementos no contexto lateral` : viewMode === "detail" ? "Arraste também ideias, evidências e resultados" : "Clique em um resultado para abrir os detalhes"}</span></div>
+        <div className="mb-2 flex flex-wrap items-center justify-between gap-2 text-[10px] text-muted-foreground"><span>Objetivos, direções e ações formam o mapa estratégico.</span><span>{nodes.length - canvasNodeIds.size} elementos de contexto ficam disponíveis na busca e no painel lateral.</span></div>
         <div className="overflow-auto rounded-lg border border-border/60">
           <div ref={canvasRef} onPointerDown={(event) => { if (event.target === event.currentTarget) clearSelection(); }} className="relative min-h-[760px] min-w-[900px] bg-[radial-gradient(circle_at_50%_45%,hsl(var(--primary)/.08),transparent_45%),linear-gradient(hsl(var(--border)/.16)_1px,transparent_1px),linear-gradient(90deg,hsl(var(--border)/.16)_1px,transparent_1px)] bg-[size:auto,32px_32px,32px_32px] md:min-h-[820px] md:min-w-[1100px]">
           <div className="pointer-events-none absolute left-4 right-4 top-4 z-10 space-y-3">
