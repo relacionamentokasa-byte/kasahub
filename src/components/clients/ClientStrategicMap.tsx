@@ -5,6 +5,7 @@ import {
   ArrowRight,
   CalendarDays,
   Check,
+  ChevronRight,
   Compass,
   Edit3,
   Eye,
@@ -359,6 +360,8 @@ export function ClientStrategicMap({
   const [focusedMonthlyFocus, setFocusedMonthlyFocus] = useState<{ nodeId: string; planningMonth: string } | null>(null);
   const [positionOverrides, setPositionOverrides] = useState<Record<string, { x: number; y: number }>>({});
   const [planningYearOverride, setPlanningYearOverride] = useState<number | null>(null);
+  const [nodeSearch, setNodeSearch] = useState("");
+  const [viewMode, setViewMode] = useState<"compact" | "detail">("compact");
   const [nodeSize, setNodeSize] = useState({ width: 30, height: 15 });
   const dragPositionRef = useRef<Record<string, { x: number; y: number }>>({});
   const dragStartPositionsRef = useRef<Record<string, { x: number; y: number }>>({});
@@ -443,16 +446,73 @@ export function ClientStrategicMap({
     });
     return hidden;
   }, [collapsedDirectionIds, collapsedObjectiveIds, directionIds, edges, objectiveIds]);
-  const visibleNodes = useMemo(
-    () => nodes.filter((node) => !hiddenNodeIds.has(node.id)),
-    [hiddenNodeIds, nodes],
+  const compactNodeIds = useMemo(
+    () => new Set(nodes.filter((node) => ["objective", "direction", "action"].includes(node.type)).map((node) => node.id)),
+    [nodes],
   );
+  const compactMode = viewMode === "compact" && nodeSearch.trim().length === 0;
+  const compactVisibleNodes = useMemo(
+    () => nodes.filter((node) => compactNodeIds.has(node.id) && !hiddenNodeIds.has(node.id)),
+    [compactNodeIds, hiddenNodeIds, nodes],
+  );
+  const searchResults = useMemo(() => {
+    const query = nodeSearch.trim().toLocaleLowerCase();
+    if (!query) return [];
+    return nodes
+      .filter((node) => `${node.title} ${node.description ?? ""} ${getType(node.type).label}`.toLocaleLowerCase().includes(query))
+      .sort((left, right) => (compactNodeIds.has(right.id) ? 1 : 0) - (compactNodeIds.has(left.id) ? 1 : 0) || left.sort_order - right.sort_order)
+      .slice(0, 12);
+  }, [compactNodeIds, nodeSearch, nodes]);
+  const visibleNodes = viewMode === "detail"
+    ? nodes.filter((node) => !hiddenNodeIds.has(node.id))
+    : nodeSearch.trim()
+      ? nodes.filter((node) => searchResults.some((result) => result.id === node.id))
+      : compactVisibleNodes;
   const visibleEdges = useMemo(
-    () => edges.filter((edge) => !hiddenNodeIds.has(edge.source_node_id) && !hiddenNodeIds.has(edge.target_node_id)),
-    [edges, hiddenNodeIds],
+    () => edges.filter((edge) => !hiddenNodeIds.has(edge.source_node_id) && !hiddenNodeIds.has(edge.target_node_id) && visibleNodes.some((node) => node.id === edge.source_node_id) && visibleNodes.some((node) => node.id === edge.target_node_id)),
+    [edges, hiddenNodeIds, visibleNodes],
   );
   const selected = nodes.find((node) => node.id === selectedId) ?? null;
   const actionNodes = nodes.filter((node) => node.type === "action");
+  const auxiliaryTypes = ["idea", "evidence", "hypothesis", "result"] as const;
+  const auxiliaryFor = (nodeId: string) => {
+    const anchor = nodes.find((node) => node.id === nodeId);
+    if (!anchor) return [];
+    if (compactNodeIds.has(nodeId)) {
+      return nodes.filter((node) => auxiliaryTypes.includes(node.type as (typeof auxiliaryTypes)[number]) && descendantsFrom(nodeId, edges).has(node.id));
+    }
+
+    const related = new Set<string>([nodeId]);
+    const visited = new Set<string>([nodeId]);
+    const queue = [nodeId];
+    while (queue.length) {
+      const currentId = queue.shift();
+      if (!currentId) continue;
+      edges.forEach((edge) => {
+        const nextId = edge.source_node_id === currentId
+          ? edge.target_node_id
+          : edge.target_node_id === currentId
+            ? edge.source_node_id
+            : null;
+        if (!nextId || visited.has(nextId)) return;
+        visited.add(nextId);
+        const nextNode = nodes.find((node) => node.id === nextId);
+        if (!nextNode || !auxiliaryTypes.includes(nextNode.type as (typeof auxiliaryTypes)[number])) return;
+        related.add(nextId);
+        queue.push(nextId);
+      });
+    }
+    return nodes.filter((node) => related.has(node.id));
+  };
+  const auxiliaryNodes = nodes.filter((node) => auxiliaryTypes.includes(node.type as (typeof auxiliaryTypes)[number]));
+  const looseAuxiliaryNodes = auxiliaryNodes.filter((node) => !edges.some((edge) => edge.source_node_id === node.id || edge.target_node_id === node.id));
+  const selectedContextNodes = selected ? auxiliaryFor(selected.id) : [];
+  const selectedContextGroups = auxiliaryTypes
+    .map((type) => ({
+      type,
+      items: selectedContextNodes.filter((node) => node.type === type),
+    }))
+    .filter((group) => group.items.length > 0);
   const linkedCount = nodes.filter((node) => node.linked_job_id || node.linked_project_id).length;
   const plan = mapQuery.data?.plan;
   const selectedJobDialogAction = actionNodes.find((node) => node.id === jobDialogActionId) ?? null;
@@ -669,11 +729,12 @@ export function ClientStrategicMap({
   const organizeMap = async () => {
     if (!nodes.length || organizing) return;
     setOrganizing(true);
-    const nextPositions = buildStrategicLayout(nodes, edges);
+    const layoutNodes = visibleNodes;
+    const nextPositions = buildStrategicLayout(layoutNodes, edges);
     setPositionOverrides(nextPositions);
     try {
       await Promise.all(
-        nodes.map((node) =>
+        layoutNodes.map((node) =>
           updateStrategicNode(node.id, {
             position_x: nextPositions[node.id].x,
             position_y: nextPositions[node.id].y,
@@ -681,12 +742,20 @@ export function ClientStrategicMap({
         ),
       );
       await queryClient.invalidateQueries({ queryKey: ["strategic-map", clientId] });
-      setPositionOverrides({});
-      toast.success("Mapa organizado");
+      setPositionOverrides((current) => {
+        const next = { ...current };
+        layoutNodes.forEach((node) => delete next[node.id]);
+        return next;
+      });
+      toast.success("Elementos visíveis organizados");
     } catch (error) {
-      setPositionOverrides({});
+      setPositionOverrides((current) => {
+        const next = { ...current };
+        layoutNodes.forEach((node) => delete next[node.id]);
+        return next;
+      });
       await refresh();
-      toast.error(error instanceof Error ? error.message : "Não foi possível organizar o mapa");
+      toast.error(error instanceof Error ? error.message : "Não foi possível organizar os elementos visíveis");
     } finally {
       setOrganizing(false);
     }
@@ -726,11 +795,11 @@ export function ClientStrategicMap({
       const next = new Set([...current].filter((id) => visibleNodes.some((node) => node.id === id)));
       return next.size === current.size ? current : next;
     });
-    if (selectedId && hiddenNodeIds.has(selectedId)) {
+    if (selectedId && !nodes.some((node) => node.id === selectedId)) {
       setDrawerOpen(false);
       setActionMenuNodeId(null);
     }
-  }, [hiddenNodeIds, selectedId, visibleNodes]);
+  }, [hiddenNodeIds, nodes, selectedId, visibleNodes]);
 
   useEffect(() => {
     if (!monthlyFocus || mapQuery.isLoading) return;
@@ -1316,8 +1385,17 @@ export function ClientStrategicMap({
           <div className="flex flex-wrap gap-2 pt-2 text-[10px] font-mono-kasa text-muted-foreground"><Badge variant="outline">{nodes.length} elementos</Badge><Badge variant="outline">{actionNodes.length} ações</Badge><Badge variant="outline">{linkedCount} ligados à execução</Badge></div>
         </div>
         <div className="flex flex-wrap items-center gap-2">
+          <div className="relative min-w-[220px] flex-1 sm:flex-none">
+            <Input value={nodeSearch} onChange={(event) => setNodeSearch(event.target.value)} placeholder="Buscar no mapa..." aria-label="Buscar elemento no mapa" className="h-8 pr-8 text-xs" />
+            {nodeSearch && <button type="button" aria-label="Limpar busca" onClick={() => setNodeSearch("")} className="absolute right-2 top-1/2 -translate-y-1/2 text-xs text-muted-foreground hover:text-foreground">×</button>}
+          </div>
+          <div className="flex rounded-md border border-border/70 p-0.5" role="group" aria-label="Modo de visualização">
+            <Button type="button" size="sm" variant={viewMode === "compact" ? "secondary" : "ghost"} className="h-7 px-2 text-[10px]" onClick={() => setViewMode("compact")}>Compacto</Button>
+            <Button type="button" size="sm" variant={viewMode === "detail" ? "secondary" : "ghost"} className="h-7 px-2 text-[10px]" onClick={() => setViewMode("detail")}>Detalhado</Button>
+          </div>
           <Button size="sm" variant={nodes.length === 0 ? "default" : "outline"} onClick={() => void addNode("objective")}><Target className="mr-1.5 size-3.5" /> {nodes.length === 0 ? "Definir objetivo central" : "Adicionar objetivo"}</Button>
-          {nodes.length > 0 && <Button size="sm" variant="outline" onClick={() => void organizeMap()} disabled={organizing}><LayoutGrid className="mr-1.5 size-3.5" /> {organizing ? "Organizando…" : "Organizar mapa"}</Button>}
+
+          {nodes.length > 0 && <Button size="sm" variant="outline" onClick={() => void organizeMap()} disabled={organizing}><LayoutGrid className="mr-1.5 size-3.5" /> {organizing ? "Organizando…" : "Organizar visíveis"}</Button>}
           {nodes.length > 0 && <>
             <Button size="sm" variant="outline" onClick={selectAllVisible} disabled={selectedIds.size === visibleNodes.length}><Check className="mr-1.5 size-3.5" /> Selecionar todos</Button>
             {selectedIds.size > 0 && <Button size="sm" variant="ghost" onClick={clearSelection}>Limpar seleção ({selectedIds.size})</Button>}
@@ -1328,8 +1406,13 @@ export function ClientStrategicMap({
       </div>
 
       <div className="relative">
+        {nodeSearch.trim() && <div className="mb-3 rounded-lg border border-border/60 bg-card p-3">
+          <div className="mb-2 flex items-center justify-between gap-2"><p className="text-[10px] font-mono-kasa uppercase tracking-wider text-muted-foreground">Resultados da busca</p><span className="text-[10px] text-muted-foreground">{searchResults.length} encontrados</span></div>
+          {searchResults.length > 0 ? <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">{searchResults.map((node) => <button key={node.id} type="button" onClick={() => { selectNode(node); setDrawerOpen(true); }} className="flex min-w-0 items-center gap-2 rounded-md border border-border/60 bg-background px-2.5 py-2 text-left transition-colors hover:border-primary/50 hover:bg-primary/5"><span className={cn("size-2 shrink-0 rounded-full", node.type === "objective" ? "bg-blue-500" : node.type === "direction" ? "bg-orange-500" : node.type === "action" ? "bg-teal-500" : "bg-violet-500")} /><span className="min-w-0"><span className="block truncate text-xs font-medium">{node.title}</span><span className="block text-[9px] text-muted-foreground">{getType(node.type).label}{compactNodeIds.has(node.id) ? " · no canvas" : " · no contexto"}</span></span><ChevronRight className="ml-auto size-3 shrink-0 text-muted-foreground" /></button>)}</div> : <p className="text-xs text-muted-foreground">Nenhum elemento corresponde a essa busca.</p>}
+        </div>}
+        <div className="mb-2 flex flex-wrap items-center justify-between gap-2 text-[10px] text-muted-foreground"><span>{viewMode === "detail" ? "Visão detalhada: todos os elementos disponíveis" : compactMode ? "Visão compacta: destino, escolhas e trabalhos" : "Busca ativa: elementos localizados"}</span><span>{compactMode ? `${nodes.length - compactVisibleNodes.length} elementos no contexto lateral` : viewMode === "detail" ? "Arraste também ideias, evidências e resultados" : "Clique em um resultado para abrir os detalhes"}</span></div>
         <div className="overflow-auto rounded-lg border border-border/60">
-          <div ref={canvasRef} onPointerDown={(event) => { if (event.target === event.currentTarget) clearSelection(); }} className="relative min-h-[1200px] min-w-[1500px] bg-[radial-gradient(circle_at_50%_45%,hsl(var(--primary)/.08),transparent_45%),linear-gradient(hsl(var(--border)/.16)_1px,transparent_1px),linear-gradient(90deg,hsl(var(--border)/.16)_1px,transparent_1px)] bg-[size:auto,32px_32px,32px_32px] md:min-h-[1350px] md:min-w-[1800px]">
+          <div ref={canvasRef} onPointerDown={(event) => { if (event.target === event.currentTarget) clearSelection(); }} className="relative min-h-[760px] min-w-[900px] bg-[radial-gradient(circle_at_50%_45%,hsl(var(--primary)/.08),transparent_45%),linear-gradient(hsl(var(--border)/.16)_1px,transparent_1px),linear-gradient(90deg,hsl(var(--border)/.16)_1px,transparent_1px)] bg-[size:auto,32px_32px,32px_32px] md:min-h-[820px] md:min-w-[1100px]">
           <div className="pointer-events-none absolute left-4 right-4 top-4 z-10 space-y-3">
             <div>
               <p className="text-sm font-semibold">O que está acontecendo com {clientName}?</p>
@@ -1389,13 +1472,14 @@ export function ClientStrategicMap({
                     ? "rounded-2xl border border-fuchsia-500/55 bg-fuchsia-50 dark:bg-fuchsia-950 px-4 py-3 shadow-[0_10px_28px_-18px_hsl(292_84%_61%/.65)]"
                     : "rounded-xl border border-slate-300/80 bg-slate-50 dark:border-slate-700 dark:bg-slate-900 px-3 py-3 shadow-[0_8px_24px_-18px_hsl(var(--foreground)/.45)]";
             const nodeLabel = node.type === "objective" ? "Destino" : node.type === "direction" ? "Escolha" : node.type === "action" ? "Movimento" : node.type === "result" ? "Marco" : visual.label;
+            const contextNodes = node.type === "action" ? auxiliaryFor(node.id) : [];
             return <div key={node.id} data-strategic-node data-node-id={node.id} style={{ left: `${displayNode.position_x}%`, top: `${displayNode.position_y}%` }} className={cn("group absolute z-[2] w-[min(270px,calc(100%-2rem))] -translate-x-1/2 -translate-y-1/2", draggingIds.has(node.id) && "opacity-80", connectionTargetId === node.id && "z-[4] ring-2 ring-primary ring-offset-2 ring-offset-background")}>
               <button type="button" aria-label={`Abrir ${visual.label} ${node.title}`} onClick={() => void handleNodeClick(displayNode)} onPointerDown={(event) => handleDragStart(event, displayNode)} className={cn("relative w-full touch-none text-left transition-[filter,transform] hover:-translate-y-0.5 hover:brightness-[1.03] focus-visible:outline-none", nodeShape, selectedIds.has(node.id) && "ring-2 ring-primary ring-offset-2 ring-offset-background", draggingIds.has(node.id) && "cursor-grabbing")}>
                 <div className="mb-2 flex items-center justify-between gap-2"><span className="flex items-center gap-1.5 text-[9px] font-mono-kasa uppercase tracking-[0.14em] text-muted-foreground"><Icon className="size-3" /> {nodeLabel}{getNodeTag(node.type) && <span className="rounded-full bg-background/65 px-1.5 py-0.5 text-[8px] font-semibold tracking-normal">{getNodeTag(node.type)}</span>}</span>{node.linked_job_id || node.linked_project_id ? <Link2 className="size-3 text-primary" /> : null}</div>
                 <p className={cn("break-words font-semibold leading-snug", node.type === "objective" ? "text-sm" : "text-xs")}>{node.title}</p>
                 {getNodePrompt(node.type) && <p className="mt-1.5 text-[9px] font-medium leading-snug text-foreground/65">{getNodePrompt(node.type)}</p>}
                 {node.description && <p className="mt-2 line-clamp-3 text-[10px] leading-relaxed text-muted-foreground">{node.description}</p>}
-                {node.type === "action" && <span className="mt-2 inline-flex items-center gap-1 rounded-full bg-teal-500/10 px-2 py-0.5 text-[8px] font-medium text-teal-700 dark:text-teal-300"><CalendarDays className="size-3" /> Vai para o roadmap</span>}
+                {node.type === "action" && <><span className="mt-2 inline-flex items-center gap-1 rounded-full bg-teal-500/10 px-2 py-0.5 text-[8px] font-medium text-teal-700 dark:text-teal-300"><CalendarDays className="size-3" /> Vai para o roadmap</span>{contextNodes.length > 0 && <span className="mt-2 block text-[9px] text-muted-foreground">{contextNodes.length} elemento{contextNodes.length === 1 ? "" : "s"} de contexto no painel</span>}</>}
               </button>
               <button type="button" aria-label={`Conectar a partir de ${node.title}`} title="Arraste para conectar" onPointerDown={(event) => handleConnectionStart(event, node)} className="absolute -right-2 top-1/2 flex size-5 -translate-y-1/2 touch-none items-center justify-center rounded-full border-2 border-background bg-primary text-primary-foreground shadow-md transition-transform hover:scale-110 focus-visible:scale-110 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"><span className="size-1.5 rounded-full bg-current" /></button>
               <span aria-hidden="true" className="absolute -left-2 top-1/2 flex size-5 -translate-y-1/2 items-center justify-center rounded-full border-2 border-background bg-muted-foreground/70 shadow-sm"><span className="size-1.5 rounded-full bg-background" /></span>
@@ -1430,7 +1514,50 @@ export function ClientStrategicMap({
                 {selected.type !== "action" && <div className="rounded-md border border-border/60 bg-muted/20 p-3"><p className="text-xs font-medium">O papel deste elemento</p><p className="mt-1 text-[11px] leading-relaxed text-muted-foreground">{selected.type === "objective" ? "Objetivo é o destino: descreve o resultado observável que queremos alcançar." : selected.type === "direction" ? "Direção é a escolha estratégica que define como vamos buscar o objetivo." : "Este elemento ajuda a entender o contexto antes de virar uma ação planejada."}</p></div>}
                 {selected.type === "action" && <div className="space-y-3 border-t border-border/60 pt-3"><div><p className="mb-1 text-[10px] font-mono-kasa uppercase tracking-wider text-muted-foreground">Planejamento e execução</p><p className="text-[11px] leading-relaxed text-muted-foreground">A ação sai do raciocínio, entra no grid e pode virar projeto ou job.</p></div><div className="space-y-2"><div><label className="text-[10px] font-medium text-muted-foreground">Período do planejamento</label><p className="mt-1 text-[10px] text-muted-foreground">A mesma ação aparece em todos os meses entre o início e o fim.</p></div><div className="grid grid-cols-2 gap-2"><label className="space-y-1"><span className="text-[9px] text-muted-foreground">Início</span><Input type="month" value={planningRangeFor(selected).start} onChange={(event) => updateDraftPlanningRange("start", event.target.value)} /></label><label className="space-y-1"><span className="text-[9px] text-muted-foreground">Fim</span><Input type="month" value={planningRangeFor(selected).end} min={planningRangeFor(selected).start || undefined} onChange={(event) => updateDraftPlanningRange("end", event.target.value)} /></label></div><div className="flex flex-wrap gap-2"><Button size="sm" onClick={saveDraftPlanningRange}>Salvar período</Button>{(getPlanningMonths(selected).length > 0 || planningRangeFor(selected).start) && <Button size="sm" variant="ghost" onClick={clearDraftPlanningRange}>Limpar período</Button>}</div></div><div className="space-y-1.5"><label className="text-[10px] font-medium text-muted-foreground">Projeto</label><select className="h-9 w-full rounded-md border border-input bg-background px-2 text-xs" value={selected.linked_project_id ?? ""} onChange={(event) => void linkAction(selected, { linked_project_id: event.target.value || null, linked_job_id: event.target.value === selected.linked_project_id ? selected.linked_job_id : null })}><option value="">Sem projeto</option>{projects.map((project) => <option key={project.id} value={project.id}>{project.name}</option>)}</select></div>{getPlanningMonths(selected).length === 0 && <div className="space-y-1.5"><label className="text-[10px] font-medium text-muted-foreground">Job legado</label><select className="h-9 w-full rounded-md border border-input bg-background px-2 text-xs" value={selected.linked_job_id ?? ""} onChange={(event) => { const job = jobs.find((item) => item.id === event.target.value); void linkAction(selected, { linked_job_id: event.target.value || null, linked_project_id: job?.project_id ?? selected.linked_project_id ?? null }); }}><option value="">Sem job</option>{jobsForProject(selected.linked_project_id).map((job) => <option key={job.id} value={job.id}>{job.title}</option>)}</select></div>} {getPlanningMonths(selected).length > 0 && <p className="text-[10px] text-muted-foreground">Para ações com período, escolha o job dentro de cada mês na seção acima.</p>}<div className="flex flex-wrap gap-2">{selectedJob && <Button size="sm" variant="outline" onClick={() => navigate({ to: "/jobs", search: { openJobId: selectedJob.id } as any })}><ExternalLink className="mr-1.5 size-3.5" /> Abrir job legado</Button>}{getPlanningMonths(selected).length === 0 && <Button size="sm" variant="outline" onClick={() => openDeliveryDialog(selected, selected.linked_project_id)} disabled={!stagesQuery.data?.length}><Plus className="mr-1.5 size-3.5" /> Adicionar entrega</Button>}</div>{getPlanningMonths(selected).length > 0 && <div className="space-y-2 rounded-md border border-teal-500/25 bg-teal-500/5 p-3"><div><p className="text-[10px] font-mono-kasa uppercase tracking-wider text-teal-700 dark:text-teal-300">Jobs por mês</p><p className="mt-1 text-[10px] leading-relaxed text-muted-foreground">A ação continua recorrente. Cada job abaixo pertence somente ao mês escolhido.</p></div><div className="space-y-2">{getPlanningMonths(selected).map((planningMonth) => { const monthlyLink = strategicActionJobForMonth(selected, planningMonth, actionJobs); const monthlyProject = monthlyLink?.project_id ? projects.find((project) => project.id === monthlyLink.project_id) : null; const monthlyJobs = monthlyProject ? jobsForProject(monthlyProject.id) : []; const selectedJobId = monthlyLink?.job_id ?? ""; return <div id={`strategic-month-${selected.id}-${planningMonth}`} key={planningMonth} className={cn("space-y-2 rounded-md p-1", focusedMonthlyFocus?.nodeId === selected.id && focusedMonthlyFocus.planningMonth === planningMonth && "bg-primary/10 ring-1 ring-primary/40")}><label className="text-[9px] font-medium text-muted-foreground">{formatPlanningMonth(planningMonth)}</label>{monthlyProject ? <><div className="rounded-md border border-border/60 bg-background px-2 py-2"><p className="text-[10px] font-medium">{monthlyProject.name}</p><p className="text-[9px] text-muted-foreground">{monthlyJobs.length} {monthlyJobs.length === 1 ? "entrega" : "entregas"}</p><div className="flex flex-wrap items-center gap-2"><Button type="button" size="sm" variant="link" className="h-auto px-0 text-[10px]" onClick={() => navigate({ to: "/projetos/$projectId", params: { projectId: monthlyProject.id } })}>Abrir campanha</Button><Button type="button" size="sm" variant="link" className="h-auto px-0 text-[10px]" onClick={() => openDeliveryDialog(selected, monthlyProject.id, planningMonth)}>Adicionar entrega</Button></div></div><select className="h-8 w-full rounded-md border border-input bg-background px-2 text-[10px]" value={selectedJobId} onChange={(event) => void saveMonthlyExecution(selected, planningMonth, { jobId: event.target.value || null, projectId: monthlyProject.id })}><option value="">Sem job único</option>{monthlyJobs.map((job) => <option key={job.id} value={job.id}>{job.title}</option>)}</select></> : <div className="space-y-1.5"><Button type="button" size="sm" variant="outline" className="w-full text-[10px]" onClick={() => void createMonthlyCampaignAndOpenDelivery(selected, planningMonth)}>Criar campanha e adicionar entrega</Button><Button type="button" size="sm" variant="ghost" className="w-full text-[10px]" onClick={() => void createMonthlyCampaign(selected, planningMonth)}>Criar campanha/calendário</Button></div>}</div>; })}</div></div>}</div>}
                 {selected.type !== "action" && <div className="border-t border-border/60 pt-3"><p className="mb-2 text-[10px] font-mono-kasa uppercase tracking-wider text-muted-foreground">Execução</p>{selectedProject && <p className="text-xs">Projeto: <strong>{selectedProject.name}</strong></p>}{selectedJob && <p className="text-xs">Job: <strong>{selectedJob.title}</strong></p>}{!selectedProject && !selectedJob && <p className="text-xs text-muted-foreground">Ainda não ligado a projeto ou job.</p>}</div>}
-                <div className="border-t border-border/60 pt-3"><div className="mb-2 flex items-center justify-between gap-2"><p className="text-[10px] font-mono-kasa uppercase tracking-wider text-muted-foreground">Relações</p><span className="text-[10px] text-muted-foreground">{selectedRelations.length}</span></div>{selectedRelations.length > 0 ? <div className="space-y-2">{selectedRelations.map(({ edge, direction, node }) => <div key={edge.id} className="flex items-center justify-between gap-2 rounded-md border border-border/60 bg-muted/20 p-2"><div className="min-w-0"><p className="text-[9px] text-muted-foreground">{direction}</p><p className="break-words text-xs font-medium">{node.title}</p></div><Button type="button" variant="ghost" size="sm" className="shrink-0 text-[10px] text-destructive hover:bg-destructive/10 hover:text-destructive" onClick={() => void removeConnection(edge)} disabled={removingEdgeId === edge.id}>Desconectar</Button></div>)}</div> : <p className="text-xs text-muted-foreground">Nenhuma relação conectada a este card.</p>}</div>
+                {selectedContextNodes.length > 0 && (
+                  <div className="border-t border-border/60 pt-3">
+                    <div className="mb-2 flex items-center justify-between gap-2">
+                      <p className="text-[10px] font-mono-kasa uppercase tracking-wider text-muted-foreground">Contexto deste ramo</p>
+                      <span className="text-[10px] text-muted-foreground">{selectedContextNodes.length}</span>
+                    </div>
+                    <div className="space-y-2">
+                      {selectedContextGroups.map(({ type, items }) => (
+                        <div key={type}>
+                          <p className="mb-1 text-[9px] font-medium text-muted-foreground">{getType(type).label}s</p>
+                          <div className="space-y-1">
+                            {items.map((node) => (
+                              <button key={node.id} type="button" onClick={() => selectNode(node)} className="flex w-full items-center gap-2 rounded-md border border-border/60 bg-muted/20 px-2 py-1.5 text-left hover:border-primary/50">
+                                <span className="min-w-0 flex-1 truncate text-[10px] font-medium">{node.title}</span>
+                                <ChevronRight className="size-3 shrink-0 text-muted-foreground" />
+                              </button>
+                            ))}
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                )}
+                <div className="border-t border-border/60 pt-3">
+                  <div className="mb-2 flex items-center justify-between gap-2">
+                    <p className="text-[10px] font-mono-kasa uppercase tracking-wider text-muted-foreground">Relações</p>
+                    <span className="text-[10px] text-muted-foreground">{selectedRelations.length}</span>
+                  </div>
+                  {selectedRelations.length > 0 ? (
+                    <div className="space-y-2">
+                      {selectedRelations.map(({ edge, direction, node }) => (
+                        <div key={edge.id} className="flex items-center justify-between gap-2 rounded-md border border-border/60 bg-muted/20 p-2">
+                          <div className="min-w-0">
+                            <p className="text-[9px] text-muted-foreground">{direction}</p>
+                            <p className="break-words text-xs font-medium">{node.title}</p>
+                          </div>
+                          <Button type="button" variant="ghost" size="sm" className="shrink-0 text-[10px] text-destructive hover:bg-destructive/10 hover:text-destructive" onClick={() => void removeConnection(edge)} disabled={removingEdgeId === edge.id}>Desconectar</Button>
+                        </div>
+                      ))}
+                    </div>
+                  ) : (
+                    <p className="text-xs text-muted-foreground">Nenhuma relação conectada a este card.</p>
+                  )}
+                </div>
                 <div className="flex items-center justify-between gap-2 border-t border-border/60 pt-3"><Button variant="destructive" size="sm" onClick={() => void removeNode()}><Trash2 className="mr-1.5 size-3.5" /> Excluir card</Button><span className="text-right text-[10px] text-muted-foreground">Delete/Backspace exclui o selecionado</span></div>
               </div>
             </>}

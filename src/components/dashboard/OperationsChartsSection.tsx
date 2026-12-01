@@ -220,91 +220,37 @@ export function OperationsChartsSection({ jobs = [], clients = [] }: OperationsC
       });
 
       filteredJobs.forEach((j) => {
-        const isDone = !!j.done_at || j.status === "done" || j.status === "completed";
-        const isOverdueActive = !isDone && j.due_date && j.due_date < todayIso;
-        const isDeliveredLate = isDone && j.done_at && j.due_date && j.done_at.slice(0, 10) > j.due_date.slice(0, 10);
-
         const jobSteps = checklistByJob.get(j.id) || [];
         const checklistDueDates = (j.custom_fields && typeof j.custom_fields === "object" && j.custom_fields.checklist_due_dates)
           ? (j.custom_fields.checklist_due_dates as Record<string, string>)
           : {};
 
-        // 1. Verificar se há etapas específicas vencidas pelo prazo individual da etapa
-        const stepsWithSpecificOverdue = jobSteps.filter((s) => {
-          if (s.done || !s.responsible_id) return false;
-          const stepDue = checklistDueDates[s.id];
-          return stepDue && stepDue < todayIso;
+        // O prazo global do job não identifica qual executor causou o atraso.
+        // Só atribuímos quando a própria etapa tem prazo vencido e ainda está pendente.
+        const overdueResponsibleIds = new Set(
+          jobSteps
+            .filter((step) => {
+              if (step.done || !step.responsible_id) return false;
+              const stepDue = checklistDueDates[step.id];
+              return typeof stepDue === "string" && stepDue < todayIso;
+            })
+            .map((step) => step.responsible_id as string),
+        );
+
+        overdueResponsibleIds.forEach((respId) => {
+          const userObj = usersMap.get(respId);
+          const existing = statsByUser.get(respId) || {
+            userId: respId,
+            user: userObj,
+            activeOverdue: 0,
+            deliveredLate: 0,
+            totalOverdue: 0,
+            totalAssigned: 0,
+          };
+          existing.activeOverdue += 1;
+          existing.totalOverdue += 1;
+          statsByUser.set(respId, existing);
         });
-
-        if (stepsWithSpecificOverdue.length > 0) {
-          // Atribui atraso especificamente a quem estourou o prazo da etapa
-          stepsWithSpecificOverdue.forEach((step) => {
-            const respId = step.responsible_id!;
-            const userObj = usersMap.get(respId);
-            const existing = statsByUser.get(respId) || {
-              userId: respId,
-              user: userObj,
-              activeOverdue: 0,
-              deliveredLate: 0,
-              totalOverdue: 0,
-              totalAssigned: 0,
-            };
-            existing.activeOverdue += 1;
-            existing.totalOverdue += 1;
-            statsByUser.set(respId, existing);
-          });
-          return;
-        }
-
-        // Se o job em si não está atrasado nem foi entregue fora do prazo global, encerra
-        if (!isOverdueActive && !isDeliveredLate) return;
-
-        const pendingStepsWithResp = jobSteps.filter((s) => !s.done && s.responsible_id);
-
-        // Se há etapas pendentes atribuídas no job em atraso geral, a responsabilidade é de quem travou a etapa pendente
-        if (isOverdueActive && pendingStepsWithResp.length > 0) {
-          pendingStepsWithResp.forEach((step) => {
-            const respId = step.responsible_id!;
-            const userObj = usersMap.get(respId);
-            const existing = statsByUser.get(respId) || {
-              userId: respId,
-              user: userObj,
-              activeOverdue: 0,
-              deliveredLate: 0,
-              totalOverdue: 0,
-              totalAssigned: 0,
-            };
-            existing.activeOverdue += 1;
-            existing.totalOverdue += 1;
-            statsByUser.set(respId, existing);
-          });
-        } else {
-          // Se todas as etapas tinham responsáveis definidos ou não tem checklist específico
-          // Atribui aos executores identificados nas etapas
-          const assignedInSteps = Array.from(new Set(jobSteps.map((s) => s.responsible_id).filter(Boolean)));
-          const targetIds = assignedInSteps.length > 0
-            ? assignedInSteps
-            : (j.main_responsible_id || j.assignee_id ? [j.main_responsible_id || j.assignee_id] : []);
-
-          targetIds.forEach((respId: string) => {
-            const userObj = usersMap.get(respId);
-            const existing = statsByUser.get(respId) || {
-              userId: respId,
-              user: userObj,
-              activeOverdue: 0,
-              deliveredLate: 0,
-              totalOverdue: 0,
-              totalAssigned: 0,
-            };
-            if (isOverdueActive) {
-              existing.activeOverdue += 1;
-            } else if (isDeliveredLate) {
-              existing.deliveredLate += 1;
-            }
-            existing.totalOverdue += 1;
-            statsByUser.set(respId, existing);
-          });
-        }
       });
     } else {
       // MODO Tradicional: Dono do Job / Responsável Principal
@@ -508,7 +454,7 @@ export function OperationsChartsSection({ jobs = [], clients = [] }: OperationsC
             </h4>
             <p className="text-xs text-muted-foreground font-mono-kasa mt-0.5">
               {rankingMode === "execution"
-                ? "Atribuição justa por executores das etapas / checklist (quem realmente travou a produção)"
+                ? "Etapas pendentes com prazo próprio vencido, agrupadas por executor"
                 : "Atribuição por dono/responsável final do job no sistema"}
             </p>
           </div>
