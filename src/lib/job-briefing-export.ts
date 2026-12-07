@@ -15,7 +15,7 @@ function escapeHtml(value: string): string {
     .replace(/&/g, "&amp;")
     .replace(/</g, "&lt;")
     .replace(/>/g, "&gt;")
-    .replace(/\"/g, "&quot;")
+    .replace(/"/g, "&quot;")
     .replace(/'/g, "&#039;");
 }
 
@@ -78,17 +78,17 @@ function buildBriefingHtml(data: BriefingPdfData): string {
   .content { padding: 42px 52px 58px; }
   .section-title { display: flex; align-items: center; gap: 12px; margin: 0 0 28px; color: #142124; font-size: 13px; font-weight: 900; letter-spacing: .12em; text-transform: uppercase; }
   .section-title::before { content: ""; width: 28px; height: 4px; background: #ffbc45; }
-  .briefing { color: #263537; font-size: 15px; line-height: 1.7; overflow-wrap: anywhere; }
-  .briefing p { margin: 0 0 15px; }
-  .briefing h1, .briefing h2, .briefing h3 { margin: 28px 0 12px; color: #142124; line-height: 1.25; break-after: avoid; }
+  .briefing { color: #263537; font-size: 15px; line-height: 1.7; overflow-wrap: anywhere; orphans: 3; widows: 3; }
+  .briefing p { margin: 0 0 15px; break-inside: avoid; page-break-inside: avoid; }
+  .briefing h1, .briefing h2, .briefing h3 { margin: 28px 0 12px; color: #142124; line-height: 1.25; break-after: avoid; page-break-after: avoid; break-inside: avoid; page-break-inside: avoid; }
   .briefing h1 { font-size: 25px; }
   .briefing h2 { font-size: 21px; }
   .briefing h3 { font-size: 18px; }
   .briefing ul, .briefing ol { margin: 0 0 18px; padding-left: 24px; }
-  .briefing li { margin: 5px 0; }
-  .briefing img { display: block; max-width: 100%; max-height: 720px; width: auto; height: auto; margin: 24px auto; border: 1px solid #dfe6e4; border-radius: 10px; break-inside: avoid; object-fit: contain; }
-  .empty { padding: 34px; color: #6b807f; background: #f6f8f7; border: 1px dashed #bfcac8; border-radius: 10px; text-align: center; }
-  .footer { display: flex; justify-content: space-between; gap: 16px; margin: 30px 52px 0; padding: 20px 0 30px; color: #6b807f; border-top: 1px solid #dfe6e4; font-size: 10px; letter-spacing: .06em; }
+  .briefing li { margin: 5px 0; break-inside: avoid; page-break-inside: avoid; }
+  .briefing img { display: block; max-width: 100%; max-height: 720px; width: auto; height: auto; margin: 24px auto; border: 1px solid #dfe6e4; border-radius: 10px; break-inside: avoid; page-break-inside: avoid; object-fit: contain; }
+  .empty { padding: 34px; color: #6b807f; background: #f6f8f7; border: 1px dashed #bfcac8; border-radius: 10px; text-align: center; break-inside: avoid; page-break-inside: avoid; }
+  .footer { display: flex; justify-content: space-between; gap: 16px; margin: 30px 52px 0; padding: 20px 0 30px; color: #6b807f; border-top: 1px solid #dfe6e4; font-size: 10px; letter-spacing: .06em; break-inside: avoid; page-break-inside: avoid; }
 </style>
 </head>
 <body>
@@ -143,32 +143,37 @@ export async function exportJobBriefingPdf(data: BriefingPdfData): Promise<void>
     await waitForImages(iframeDocument);
     await iframeDocument.fonts?.ready;
 
-    const [{ default: html2canvas }, { jsPDF }] = await Promise.all([
-      import("html2canvas"),
-      import("jspdf"),
-    ]);
+    const { jsPDF } = await import("jspdf");
     const sheet = iframeDocument.querySelector(".briefing-sheet") as HTMLElement | null;
     if (!sheet) throw new Error("Não foi possível montar o conteúdo do briefing.");
 
-    const canvas = await html2canvas(sheet, {
-      scale: 2,
-      useCORS: true,
-      allowTaint: false,
-      backgroundColor: "#ffffff",
-      logging: false,
-    });
     const pdf = new jsPDF({ unit: "mm", format: "a4", orientation: "portrait" });
     const pageWidth = pdf.internal.pageSize.getWidth();
-    const pageHeight = pdf.internal.pageSize.getHeight();
-    const imageHeight = (canvas.height * pageWidth) / canvas.width;
-    const image = canvas.toDataURL("image/jpeg", 0.96);
+    const fileName = `briefing-${slugify(data.jobTitle) || data.jobCode}.pdf`;
 
-    for (let offset = 0; offset < imageHeight; offset += pageHeight) {
-      if (offset > 0) pdf.addPage();
-      pdf.addImage(image, "JPEG", 0, -offset, pageWidth, imageHeight, undefined, "FAST");
-    }
-
-    pdf.save(`briefing-${slugify(data.jobTitle) || data.jobCode}.pdf`);
+    await new Promise<void>((resolve, reject) => {
+      pdf
+        .html(sheet, {
+          x: 0,
+          y: 0,
+          width: pageWidth,
+          margin: 0,
+          autoPaging: "text",
+          windowWidth: sheet.scrollWidth,
+          html2canvas: {
+            scale: 2,
+            useCORS: true,
+            allowTaint: false,
+            backgroundColor: "#ffffff",
+            logging: false,
+          },
+          callback: (document) => {
+            document.save(fileName);
+            resolve();
+          },
+        })
+        .catch(reject);
+    });
   } finally {
     iframe.remove();
   }
