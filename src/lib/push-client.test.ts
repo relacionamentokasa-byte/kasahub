@@ -43,10 +43,27 @@ describe("urlBase64ToUint8Array", () => {
     expect(urlBase64ToUint8Array(` \n  "${encoded}"\t `)).toEqual(expected);
   });
 
-  it("rejects invalid base64 characters before calling atob", () => {
+  it("rejects invalid base64 characters", () => {
     expect(() => urlBase64ToUint8Array("not-valid!base64")).toThrow(
       "VAPID_PUBLIC_KEY inválida: a chave pública não está em base64 válido.",
     );
+  });
+
+  it("decodes without relying on the native atob function", () => {
+    const expected = validVapidKey();
+    const encoded = encodeBase64(expected)
+      .replace(/\+/g, "-")
+      .replace(/\//g, "_")
+      .replace(/=+$/, "");
+    const atobSpy = vi.spyOn(globalThis, "atob").mockImplementation(() => {
+      throw new Error("native atob must not be called");
+    });
+
+    try {
+      expect(urlBase64ToUint8Array(encoded)).toEqual(expected);
+    } finally {
+      atobSpy.mockRestore();
+    }
   });
 
   it("rejects base64 lengths that cannot be decoded", () => {

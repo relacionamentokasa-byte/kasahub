@@ -9,6 +9,27 @@ import {
   savePushSubscription,
 } from "@/lib/push.functions";
 
+const BASE64_ALPHABET = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+
+function decodeBase64(base64: string): Uint8Array {
+  const byteLength = Math.floor((base64.length * 6) / 8);
+  const bytes = new Uint8Array(byteLength);
+  let buffer = 0;
+  let bits = 0;
+  let offset = 0;
+
+  for (const character of base64) {
+    buffer = (buffer << 6) | BASE64_ALPHABET.indexOf(character);
+    bits += 6;
+    if (bits < 8) continue;
+    bits -= 8;
+    bytes[offset] = (buffer >> bits) & 0xff;
+    offset += 1;
+  }
+
+  return bytes;
+}
+
 export function urlBase64ToUint8Array(base64String: string): Uint8Array {
   const clean = base64String
     .trim()
@@ -22,21 +43,11 @@ export function urlBase64ToUint8Array(base64String: string): Uint8Array {
     throw new Error("VAPID_PUBLIC_KEY inválida: a chave pública não está em base64 válido.");
   }
 
-  const padding = "=".repeat((4 - (clean.length % 4)) % 4);
-
-  let raw: string;
-  try {
-    raw = atob(clean + padding);
-  } catch {
-    throw new Error("VAPID_PUBLIC_KEY inválida: a chave pública não está em base64 válido.");
-  }
-
-  if (raw.length !== 65 || raw.charCodeAt(0) !== 4) {
+  const out = decodeBase64(clean);
+  if (out.length !== 65 || out[0] !== 4) {
     throw new Error("VAPID_PUBLIC_KEY inválida: esperada uma chave pública P-256 de 65 bytes.");
   }
 
-  const out = new Uint8Array(raw.length);
-  for (let i = 0; i < raw.length; i += 1) out[i] = raw.charCodeAt(i);
   return out;
 }
 
