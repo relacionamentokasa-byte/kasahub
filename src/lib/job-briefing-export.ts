@@ -126,6 +126,84 @@ async function waitForImages(document: Document): Promise<void> {
   ]);
 }
 
+function addPdfCompatibilityStyles(document: Document): void {
+  const style = document.createElement("style");
+  style.textContent = `
+    .briefing-sheet, .briefing-sheet * {
+      border-color: #dfe6e4 !important;
+    }
+    .briefing-sheet {
+      color: #0f1719 !important;
+      background-color: #ffffff !important;
+    }
+    .briefing-sheet .hero {
+      color: #f4f7f5 !important;
+      background-color: #0c1618 !important;
+      border-top-color: #ffbc45 !important;
+    }
+    .briefing-sheet .brand span,
+    .briefing-sheet .kicker,
+    .briefing-sheet .section-title::before {
+      color: #ffbc45 !important;
+      background-color: #ffbc45 !important;
+    }
+    .briefing-sheet .job-code {
+      color: #9cb1b0 !important;
+    }
+    .briefing-sheet .meta {
+      background-color: #f6f8f7 !important;
+    }
+    .briefing-sheet .meta-label,
+    .briefing-sheet .footer,
+    .briefing-sheet .empty {
+      color: #6b807f !important;
+    }
+    .briefing-sheet .meta-value,
+    .briefing-sheet .section-title,
+    .briefing-sheet .briefing h1,
+    .briefing-sheet .briefing h2,
+    .briefing-sheet .briefing h3 {
+      color: #142124 !important;
+    }
+    .briefing-sheet .briefing {
+      color: #263537 !important;
+    }
+    .briefing-sheet .empty {
+      background-color: #f6f8f7 !important;
+      border-color: #bfcac8 !important;
+    }
+  `;
+  document.head.appendChild(style);
+}
+
+function inlineComputedStyles(root: HTMLElement): void {
+  const elements = [root, ...Array.from(root.querySelectorAll<HTMLElement>("*"))];
+  const unsupportedColor = /(?:lab|lch|oklab|oklch|color)\(/i;
+
+  for (const element of elements) {
+    const computed = element.ownerDocument.defaultView?.getComputedStyle(element);
+    if (!computed) continue;
+
+    for (let index = 0; index < computed.length; index += 1) {
+      const property = computed.item(index);
+      if (property.startsWith("--")) continue;
+
+      const value = computed.getPropertyValue(property);
+      if (!value) continue;
+      if (unsupportedColor.test(value)) {
+        const fallback = property.includes("background")
+          ? "transparent"
+          : property.includes("shadow")
+            ? "none"
+            : "#263537";
+        element.style.setProperty(property, fallback);
+        continue;
+      }
+      element.style.setProperty(property, value);
+    }
+  }
+}
+
 export async function exportJobBriefingPdf(data: BriefingPdfData): Promise<void> {
   const iframe = document.createElement("iframe");
   iframe.style.cssText =
@@ -147,57 +225,91 @@ export async function exportJobBriefingPdf(data: BriefingPdfData): Promise<void>
     const sheet = iframeDocument.querySelector(".briefing-sheet") as HTMLElement | null;
     if (!sheet) throw new Error("Não foi possível montar o conteúdo do briefing.");
 
+    addPdfCompatibilityStyles(iframeDocument);
     const briefingStyles = iframeDocument.querySelector("style")?.cloneNode(true);
     if (briefingStyles) sheet.prepend(briefingStyles);
+    inlineComputedStyles(sheet);
 
     const pdf = new jsPDF({ unit: "mm", format: "a4", orientation: "portrait" });
     const pageWidth = pdf.internal.pageSize.getWidth();
     const fileName = `briefing-${slugify(data.jobTitle) || data.jobCode}.pdf`;
 
-    await new Promise<void>((resolve, reject) => {
-      pdf
-        .html(sheet, {
-          x: 0,
-          y: 0,
-          width: pageWidth,
-          margin: 0,
-          autoPaging: "text",
-          windowWidth: sheet.scrollWidth,
-          html2canvas: {
-            scale: 2,
-            useCORS: true,
-            allowTaint: false,
-            backgroundColor: "#ffffff",
-            logging: false,
-            onclone: (clonedDocument) => {
-              const compatibilityStyles = clonedDocument.createElement("style");
-              compatibilityStyles.textContent = `
-                .briefing-sheet, .briefing-sheet * {
-                  border-color: #dfe6e4 !important;
-                }
-                .briefing-sheet {
-                  color: #0f1719 !important;
-                  background-color: #ffffff !important;
-                }
-                .briefing-sheet .hero {
-                  color: #f4f7f5 !important;
-                  background-color: #0c1618 !important;
-                  border-top-color: #ffbc45 !important;
-                }
-                .briefing-sheet .empty {
-                  border-color: #bfcac8 !important;
-                }
-              `;
-              clonedDocument.head.appendChild(compatibilityStyles);
+    const hostDocumentElement = document.documentElement;
+    const hostBody = document.body;
+    const previousRootBackground = hostDocumentElement.style.getPropertyValue("background-color");
+    const previousRootBackgroundPriority =
+      hostDocumentElement.style.getPropertyPriority("background-color");
+    const previousBodyBackground = hostBody.style.getPropertyValue("background-color");
+    const previousBodyBackgroundPriority = hostBody.style.getPropertyPriority("background-color");
+    hostDocumentElement.style.setProperty("background-color", "#ffffff", "important");
+    hostBody.style.setProperty("background-color", "#ffffff", "important");
+
+    try {
+      await new Promise<void>((resolve, reject) => {
+        pdf
+          .html(sheet, {
+            x: 0,
+            y: 0,
+            width: pageWidth,
+            margin: 0,
+            autoPaging: "text",
+            windowWidth: sheet.scrollWidth,
+            html2canvas: {
+              scale: 2,
+              useCORS: true,
+              allowTaint: false,
+              backgroundColor: "#ffffff",
+              foreignObjectRendering: true,
+              logging: false,
+              onclone: (clonedDocument) => {
+                const compatibilityStyles = clonedDocument.createElement("style");
+                compatibilityStyles.textContent = `
+                  .briefing-sheet, .briefing-sheet * {
+                    border-color: #dfe6e4 !important;
+                  }
+                  .briefing-sheet {
+                    color: #0f1719 !important;
+                    background-color: #ffffff !important;
+                  }
+                  .briefing-sheet .hero {
+                    color: #f4f7f5 !important;
+                    background-color: #0c1618 !important;
+                    border-top-color: #ffbc45 !important;
+                  }
+                  .briefing-sheet .empty {
+                    border-color: #bfcac8 !important;
+                  }
+                `;
+                clonedDocument.head.appendChild(compatibilityStyles);
+              },
             },
-          },
-          callback: (document) => {
-            document.save(fileName);
-            resolve();
-          },
-        })
-        .catch(reject);
-    });
+            callback: (document) => {
+              document.save(fileName);
+              resolve();
+            },
+          })
+          .catch(reject);
+      });
+    } finally {
+      if (previousRootBackground) {
+        hostDocumentElement.style.setProperty(
+          "background-color",
+          previousRootBackground,
+          previousRootBackgroundPriority,
+        );
+      } else {
+        hostDocumentElement.style.removeProperty("background-color");
+      }
+      if (previousBodyBackground) {
+        hostBody.style.setProperty(
+          "background-color",
+          previousBodyBackground,
+          previousBodyBackgroundPriority,
+        );
+      } else {
+        hostBody.style.removeProperty("background-color");
+      }
+    }
   } finally {
     iframe.remove();
   }
