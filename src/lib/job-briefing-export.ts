@@ -147,6 +147,9 @@ export async function exportJobBriefingPdf(data: BriefingPdfData): Promise<void>
     const sheet = iframeDocument.querySelector(".briefing-sheet") as HTMLElement | null;
     if (!sheet) throw new Error("Não foi possível montar o conteúdo do briefing.");
 
+    const briefingStyles = iframeDocument.querySelector("style")?.cloneNode(true);
+    if (briefingStyles) sheet.prepend(briefingStyles);
+
     const pdf = new jsPDF({ unit: "mm", format: "a4", orientation: "portrait" });
     const pageWidth = pdf.internal.pageSize.getWidth();
     const fileName = `briefing-${slugify(data.jobTitle) || data.jobCode}.pdf`;
@@ -166,6 +169,27 @@ export async function exportJobBriefingPdf(data: BriefingPdfData): Promise<void>
             allowTaint: false,
             backgroundColor: "#ffffff",
             logging: false,
+            onclone: (clonedDocument) => {
+              const compatibilityStyles = clonedDocument.createElement("style");
+              compatibilityStyles.textContent = `
+                .briefing-sheet, .briefing-sheet * {
+                  border-color: #dfe6e4 !important;
+                }
+                .briefing-sheet {
+                  color: #0f1719 !important;
+                  background-color: #ffffff !important;
+                }
+                .briefing-sheet .hero {
+                  color: #f4f7f5 !important;
+                  background-color: #0c1618 !important;
+                  border-top-color: #ffbc45 !important;
+                }
+                .briefing-sheet .empty {
+                  border-color: #bfcac8 !important;
+                }
+              `;
+              clonedDocument.head.appendChild(compatibilityStyles);
+            },
           },
           callback: (document) => {
             document.save(fileName);
