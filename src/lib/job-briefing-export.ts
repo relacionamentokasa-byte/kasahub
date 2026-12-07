@@ -259,7 +259,7 @@ export async function exportJobBriefingPdf(data: BriefingPdfData): Promise<void>
               useCORS: true,
               allowTaint: false,
               backgroundColor: "#ffffff",
-              foreignObjectRendering: true,
+              foreignObjectRendering: false,
               logging: false,
               onclone: (clonedDocument) => {
                 const compatibilityStyles = clonedDocument.createElement("style");
