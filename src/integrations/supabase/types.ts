@@ -1962,7 +1962,6 @@ export type Database = {
           id: string
           job_id: string
           order_index: number
-          partner_id: string | null
           responsible_id: string | null
         }
         ComputedFields: never
@@ -1973,7 +1972,6 @@ export type Database = {
           id?: string
           job_id: string
           order_index?: number
-          partner_id?: string | null
           responsible_id?: string | null
         }
         Update: {
@@ -1983,7 +1981,6 @@ export type Database = {
           id?: string
           job_id?: string
           order_index?: number
-          partner_id?: string | null
           responsible_id?: string | null
         }
         Relationships: [
@@ -1999,13 +1996,6 @@ export type Database = {
             columns: ["responsible_id"]
             isOneToOne: false
             referencedRelation: "profiles"
-            referencedColumns: ["id"]
-          },
-          {
-            foreignKeyName: "job_checklist_partner_id_fkey"
-            columns: ["partner_id"]
-            isOneToOne: false
-            referencedRelation: "partners"
             referencedColumns: ["id"]
           },
         ]
