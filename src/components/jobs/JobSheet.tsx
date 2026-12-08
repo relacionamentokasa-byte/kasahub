@@ -2,12 +2,7 @@ import { useState, useEffect, useRef, useMemo, useCallback } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { format } from "date-fns";
 import { ptBR } from "date-fns/locale";
-import {
-  Sheet,
-  SheetContent,
-  SheetHeader,
-  SheetTitle,
-} from "@/components/ui/sheet";
+import { Sheet, SheetContent, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/components/ui/tabs";
 import { JobScriptTab } from "@/components/jobs/JobScriptTab";
 import { JobCallSheetTab } from "@/components/jobs/call-sheet/JobCallSheetTab";
@@ -65,12 +60,62 @@ import {
 } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
 import { fetchProfiles } from "@/lib/profile-api";
-import { uploadEditorialCover } from "@/lib/editorial-api";
-import { Trash2, Plus, FileText, CheckSquare, Paperclip, History, CheckCircle2, User, X, Clock, AlertCircle, FileUp, Loader2, ExternalLink, Eye, ChevronDown, Pencil, Check, Copy, Send, Archive, RotateCcw, Image as ImageIcon, AtSign, MessageSquare, Lock, GripVertical, Clapperboard, ClipboardList, Download, Upload, ClipboardPaste } from "lucide-react";
+import { fetchPartners, type Partner } from "@/lib/partners-api";
+import { uploadEditorialCover, type SocialNetwork } from "@/lib/editorial-api";
+import {
+  JOB_CONTENT_FORMATS,
+  JOB_SOCIAL_NETWORKS,
+  getJobContentMetadata,
+  getJobTitleComplement,
+  mergeJobMetadata,
+  normalizeJobTitle,
+  type JobContentFormat,
+} from "@/lib/job-metadata";
+import {
+  Trash2,
+  Plus,
+  FileText,
+  CheckSquare,
+  Paperclip,
+  History,
+  CheckCircle2,
+  User,
+  X,
+  Clock,
+  AlertCircle,
+  FileUp,
+  Loader2,
+  ExternalLink,
+  Eye,
+  ChevronDown,
+  Pencil,
+  Check,
+  Copy,
+  Send,
+  Archive,
+  RotateCcw,
+  Image as ImageIcon,
+  AtSign,
+  MessageSquare,
+  Lock,
+  GripVertical,
+  Clapperboard,
+  ClipboardList,
+  Download,
+  Upload,
+  ClipboardPaste,
+  Briefcase,
+} from "lucide-react";
 import { UnifiedTimeline } from "@/components/timeline/UnifiedTimeline";
 import { JobCommentsSection } from "@/components/jobs/JobCommentsSection";
 import { SendForApprovalDialog } from "@/components/jobs/SendForApprovalDialog";
-import { listJobApprovalItems, archiveApprovalItem, unarchiveApprovalItem, listApprovalItemComments, type ApprovalItem } from "@/lib/approval-items-api";
+import {
+  listJobApprovalItems,
+  archiveApprovalItem,
+  unarchiveApprovalItem,
+  listApprovalItemComments,
+  type ApprovalItem,
+} from "@/lib/approval-items-api";
 
 import { toast } from "sonner";
 import { supabase } from "@/integrations/supabase/client";
@@ -97,7 +142,7 @@ import { StorageImage } from "@/components/ui/storage-image";
 function SortableChecklistRow({
   item,
   team,
-  jobId,
+  freelancers,
   dueDate,
   onToggle,
   onDelete,
@@ -106,15 +151,18 @@ function SortableChecklistRow({
 }: {
   item: any;
   team: any[];
-  jobId: string;
+  freelancers: Partner[];
   dueDate?: string | null;
   onToggle: (id: string, done: boolean) => void;
   onDelete: (id: string) => void;
   onUpdate: (id: string, patch: any) => Promise<void> | void;
   onUpdateDueDate: (itemId: string, date: string | null) => void;
 }) {
-  const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({ id: item.id });
+  const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({
+    id: item.id,
+  });
   const resp = team.find((p) => p.id === item.responsible_id);
+  const freelancer = freelancers.find((p) => p.id === item.partner_id);
   const style = {
     transform: CSS.Transform.toString(transform),
     transition,
@@ -174,7 +222,9 @@ function SortableChecklistRow({
             if (e.key === "Enter") e.currentTarget.blur();
           }}
           className={`w-full bg-transparent border-none outline-none focus:ring-0 p-0 text-xs transition-colors ${
-            item.done ? "line-through text-muted-foreground/60 italic" : "font-medium text-foreground"
+            item.done
+              ? "line-through text-muted-foreground/60 italic"
+              : "font-medium text-foreground"
           }`}
         />
       </div>
@@ -189,8 +239,8 @@ function SortableChecklistRow({
               isOverdue
                 ? "border-rose-500 text-rose-500 font-bold bg-rose-500/10"
                 : dueDate
-                ? "border-border/60 text-foreground"
-                : "border-dashed border-border/60 text-muted-foreground/60 hover:text-foreground"
+                  ? "border-border/60 text-foreground"
+                  : "border-dashed border-border/60 text-muted-foreground/60 hover:text-foreground"
             }`}
             title={dueDate ? `Prazo da etapa: ${dueDate}` : "Definir prazo desta etapa"}
           />
@@ -206,24 +256,77 @@ function SortableChecklistRow({
               <Avatar className="size-3.5 shrink-0">
                 {resp?.avatar_url ? <AvatarImage src={resp.avatar_url} /> : null}
                 <AvatarFallback className="text-[7px] bg-muted text-muted-foreground">
-                  {resp ? (resp.display_name || resp.full_name || "?").charAt(0).toUpperCase() : <User className="size-2.5" />}
+                  {resp ? (
+                    (resp.display_name || resp.full_name || "?").charAt(0).toUpperCase()
+                  ) : (
+                    <User className="size-2.5" />
+                  )}
                 </AvatarFallback>
               </Avatar>
               <span className="text-[10px] text-muted-foreground truncate max-w-[80px]">
-                {resp ? (resp.display_name || resp.full_name?.split(" ")[0]) : "Atribuir"}
+                {resp ? resp.display_name || resp.full_name?.split(" ")[0] : "Atribuir"}
               </span>
             </div>
           </SelectTrigger>
           <SelectContent align="end" className="text-xs font-mono-kasa">
-            <SelectItem value="none" className="text-xs">Sem responsável</SelectItem>
+            <SelectItem value="none" className="text-xs">
+              Sem responsável
+            </SelectItem>
             {team.map((p: any) => (
               <SelectItem key={p.id} value={p.id} className="text-xs cursor-pointer">
                 <div className="flex items-center gap-2">
                   <Avatar className="size-4">
                     {p.avatar_url && <AvatarImage src={p.avatar_url} />}
-                    <AvatarFallback className="text-[7px]">{(p.display_name || p.full_name || "?").charAt(0)}</AvatarFallback>
+                    <AvatarFallback className="text-[7px]">
+                      {(p.display_name || p.full_name || "?").charAt(0)}
+                    </AvatarFallback>
                   </Avatar>
                   <span>{p.display_name || p.full_name}</span>
+                </div>
+              </SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
+
+        {/* Atribuição de Freelancer / Parceiro */}
+        <Select
+          value={item.partner_id || "none"}
+          onValueChange={(v) => onUpdate(item.id, { partner_id: v === "none" ? null : v })}
+        >
+          <SelectTrigger
+            className="h-6 border border-primary/20 bg-primary/5 hover:bg-primary/10 px-1.5 py-0 rounded text-[11px] gap-1 focus:ring-0"
+            title={freelancer ? `Freelancer: ${freelancer.name}` : "Atribuir freelancer à etapa"}
+          >
+            <div className="flex items-center gap-1">
+              <Avatar className="size-3.5 shrink-0">
+                {freelancer?.photo_url ? <AvatarImage src={freelancer.photo_url} /> : null}
+                <AvatarFallback className="text-[7px] bg-primary/10 text-primary">
+                  {freelancer ? (
+                    freelancer.name.slice(0, 2).toUpperCase()
+                  ) : (
+                    <Briefcase className="size-2.5" />
+                  )}
+                </AvatarFallback>
+              </Avatar>
+              <span className="text-[10px] text-primary/80 truncate max-w-[90px]">
+                {freelancer ? freelancer.name : "Freelancer"}
+              </span>
+            </div>
+          </SelectTrigger>
+          <SelectContent align="end" className="text-xs font-mono-kasa">
+            <SelectItem value="none" className="text-xs">
+              Sem freelancer
+            </SelectItem>
+            {freelancers.map((partner) => (
+              <SelectItem key={partner.id} value={partner.id} className="text-xs cursor-pointer">
+                <div className="flex items-center gap-2">
+                  <Avatar className="size-4">
+                    {partner.photo_url && <AvatarImage src={partner.photo_url} />}
+                    <AvatarFallback className="text-[7px]">
+                      {partner.name.slice(0, 2).toUpperCase()}
+                    </AvatarFallback>
+                  </Avatar>
+                  <span>{partner.name}</span>
                 </div>
               </SelectItem>
             ))}
@@ -241,9 +344,6 @@ function SortableChecklistRow({
   );
 }
 
-
-
-
 export function JobSheet({
   job,
   onClose,
@@ -257,6 +357,9 @@ export function JobSheet({
   const [draft, setDraft] = useState("");
   const [title, setTitle] = useState(job?.title || "");
   const [observations, setObservations] = useState(job?.description || "");
+  const [socialNetwork, setSocialNetwork] = useState<SocialNetwork>("other");
+  const [contentFormat, setContentFormat] = useState<JobContentFormat>("other");
+  const metadataInitializedRef = useRef<string | null>(null);
   const [isUploading, setIsUploading] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const [viewerConfig, setViewerConfig] = useState<{ url: string; name: string } | null>(null);
@@ -267,15 +370,23 @@ export function JobSheet({
   const coverDropRef = useRef<HTMLDivElement>(null);
 
   // Busca post editorial vinculado para sincronização da capa
-  const { data: linkedEditorialPost } = useQuery({
+  const { data: linkedEditorialPost, isPending: linkedEditorialPostPending } = useQuery({
     queryKey: ["editorial-post-linked", job?.id, (job as any)?.editorial_post_id],
     queryFn: async () => {
       if (!job) return null;
       if ((job as any).editorial_post_id) {
-        const { data } = await supabase.from("editorial_posts").select("*").eq("id", (job as any).editorial_post_id).single();
+        const { data } = await supabase
+          .from("editorial_posts")
+          .select("*")
+          .eq("id", (job as any).editorial_post_id)
+          .single();
         if (data) return data;
       }
-      const { data } = await supabase.from("editorial_posts").select("*").eq("job_id", job.id).maybeSingle();
+      const { data } = await supabase
+        .from("editorial_posts")
+        .select("*")
+        .eq("job_id", job.id)
+        .maybeSingle();
       return data ?? null;
     },
     enabled: !!job?.id,
@@ -289,43 +400,55 @@ export function JobSheet({
     return null;
   }, [linkedEditorialPost, job]);
 
-  const handleCoverUploadDirect = useCallback(async (file: File) => {
-    if (!job) return;
-    if (!file.type.startsWith("image/")) {
-      toast.error("Por favor envie um arquivo de imagem válido.");
-      return;
-    }
-    const targetClientId = (job as any).client_id || "general";
-    try {
-      setCoverUploading(true);
-      const url = await uploadEditorialCover(targetClientId, file);
-
-      // 1. Atualiza custom_fields do job
-      const updatedCustomFields = {
-        ...(((job as any)?.custom_fields as Record<string, any>) || {}),
-        cover_url: url,
-      };
-      await supabase.from("jobs").update({
-        custom_fields: updatedCustomFields,
-      } as any).eq("id", job.id);
-
-      // 2. Atualiza post editorial se vinculado
-      if ((job as any).editorial_post_id) {
-        await supabase.from("editorial_posts").update({ cover_url: url } as any).eq("id", (job as any).editorial_post_id);
+  const handleCoverUploadDirect = useCallback(
+    async (file: File) => {
+      if (!job) return;
+      if (!file.type.startsWith("image/")) {
+        toast.error("Por favor envie um arquivo de imagem válido.");
+        return;
       }
-      await supabase.from("editorial_posts").update({ cover_url: url } as any).eq("job_id", job.id);
+      const targetClientId = (job as any).client_id || "general";
+      try {
+        setCoverUploading(true);
+        const url = await uploadEditorialCover(targetClientId, file);
 
-      qc.invalidateQueries({ queryKey: ["editorial-posts"] });
-      qc.invalidateQueries({ queryKey: ["editorial-post-linked", job.id] });
-      qc.invalidateQueries({ queryKey: ["jobs"] });
-      qc.invalidateQueries({ queryKey: ["job", job.id] });
-      toast.success("Capa atualizada e sincronizada com o post e o job!");
-    } catch (e: any) {
-      toast.error("Erro ao enviar capa: " + (e?.message || e));
-    } finally {
-      setCoverUploading(false);
-    }
-  }, [job, qc]);
+        // 1. Atualiza custom_fields do job
+        const updatedCustomFields = {
+          ...(((job as any)?.custom_fields as Record<string, any>) || {}),
+          cover_url: url,
+        };
+        await supabase
+          .from("jobs")
+          .update({
+            custom_fields: updatedCustomFields,
+          } as any)
+          .eq("id", job.id);
+
+        // 2. Atualiza post editorial se vinculado
+        if ((job as any).editorial_post_id) {
+          await supabase
+            .from("editorial_posts")
+            .update({ cover_url: url } as any)
+            .eq("id", (job as any).editorial_post_id);
+        }
+        await supabase
+          .from("editorial_posts")
+          .update({ cover_url: url } as any)
+          .eq("job_id", job.id);
+
+        qc.invalidateQueries({ queryKey: ["editorial-posts"] });
+        qc.invalidateQueries({ queryKey: ["editorial-post-linked", job.id] });
+        qc.invalidateQueries({ queryKey: ["jobs"] });
+        qc.invalidateQueries({ queryKey: ["job", job.id] });
+        toast.success("Capa atualizada e sincronizada com o post e o job!");
+      } catch (e: any) {
+        toast.error("Erro ao enviar capa: " + (e?.message || e));
+      } finally {
+        setCoverUploading(false);
+      }
+    },
+    [job, qc],
+  );
 
   const handleRemoveCover = useCallback(async () => {
     if (!job) return;
@@ -335,15 +458,24 @@ export function JobSheet({
         ...(((job as any)?.custom_fields as Record<string, any>) || {}),
         cover_url: null,
       };
-      await supabase.from("jobs").update({
-        custom_fields: updatedCustomFields,
-      } as any).eq("id", job.id);
+      await supabase
+        .from("jobs")
+        .update({
+          custom_fields: updatedCustomFields,
+        } as any)
+        .eq("id", job.id);
 
       // 2. Remove do post editorial vinculado
       if ((job as any).editorial_post_id) {
-        await supabase.from("editorial_posts").update({ cover_url: null } as any).eq("id", (job as any).editorial_post_id);
+        await supabase
+          .from("editorial_posts")
+          .update({ cover_url: null } as any)
+          .eq("id", (job as any).editorial_post_id);
       }
-      await supabase.from("editorial_posts").update({ cover_url: null } as any).eq("job_id", job.id);
+      await supabase
+        .from("editorial_posts")
+        .update({ cover_url: null } as any)
+        .eq("job_id", job.id);
 
       qc.invalidateQueries({ queryKey: ["editorial-posts"] });
       qc.invalidateQueries({ queryKey: ["editorial-post-linked", job.id] });
@@ -354,7 +486,6 @@ export function JobSheet({
       toast.error("Erro ao remover capa: " + (e?.message || e));
     }
   }, [job, qc]);
-
 
   const updateMut = useMutation({
     mutationFn: (patch: Partial<Job>) => {
@@ -388,46 +519,53 @@ export function JobSheet({
     onError: (e: Error, _v, ctx) => {
       if (ctx?.prev) qc.setQueryData(["jobs"], ctx.prev);
       toast.error(e.message);
-    }
+    },
   });
 
   // Extrair mapeamento de prazos individuais das etapas do custom_fields
   const checklistDueDates: Record<string, string> = useMemo(() => {
     const cf = (job as any)?.custom_fields;
-    if (cf && typeof cf === "object" && cf.checklist_due_dates && typeof cf.checklist_due_dates === "object") {
+    if (
+      cf &&
+      typeof cf === "object" &&
+      cf.checklist_due_dates &&
+      typeof cf.checklist_due_dates === "object"
+    ) {
       return cf.checklist_due_dates;
     }
     return {};
   }, [(job as any)?.custom_fields]);
 
-  const handleUpdateChecklistDueDate = useCallback(async (itemId: string, date: string | null) => {
-    if (!job) return;
-    const currentCf = ((job as any)?.custom_fields as Record<string, any>) || {};
-    const currentDates = (currentCf.checklist_due_dates as Record<string, string>) || {};
+  const handleUpdateChecklistDueDate = useCallback(
+    async (itemId: string, date: string | null) => {
+      if (!job) return;
+      const currentCf = ((job as any)?.custom_fields as Record<string, any>) || {};
+      const currentDates = (currentCf.checklist_due_dates as Record<string, string>) || {};
 
-    const updatedDates = { ...currentDates };
-    if (date) {
-      updatedDates[itemId] = date;
-    } else {
-      delete updatedDates[itemId];
-    }
+      const updatedDates = { ...currentDates };
+      if (date) {
+        updatedDates[itemId] = date;
+      } else {
+        delete updatedDates[itemId];
+      }
 
-    const updatedCustomFields = {
-      ...currentCf,
-      checklist_due_dates: updatedDates,
-    };
+      const updatedCustomFields = {
+        ...currentCf,
+        checklist_due_dates: updatedDates,
+      };
 
-    updateMut.mutate({
-      custom_fields: updatedCustomFields,
-    } as any);
-  }, [job, updateMut]);
+      updateMut.mutate({
+        custom_fields: updatedCustomFields,
+      } as any);
+    },
+    [job, updateMut],
+  );
 
   const { data: checklist = [] } = useQuery({
     queryKey: ["job-checklist", job?.id],
     queryFn: () => fetchChecklist(job!.id),
     enabled: !!job,
   });
-
 
   const { data: history = [] } = useQuery({
     queryKey: ["job-history", job?.id],
@@ -468,12 +606,22 @@ export function JobSheet({
   });
 
   const { data: team = [] } = useQuery({ queryKey: ["profiles"], queryFn: fetchProfiles });
+  const { data: freelancers = [] } = useQuery({
+    queryKey: ["partners", "freelancer"],
+    queryFn: () => fetchPartners("freelancer"),
+  });
   const { data: clients = [] } = useQuery({ queryKey: ["clients"], queryFn: fetchClients });
-  const { data: projects = [] } = useQuery({ queryKey: ["projects"], queryFn: () => fetchProjects() });
-  const { data: servicesData = [] } = useQuery({ queryKey: ["services", "active"], queryFn: async () => {
-    const { data } = await supabase.from("services").select("*").eq("is_active", true);
-    return data || [];
-  }});
+  const { data: projects = [] } = useQuery({
+    queryKey: ["projects"],
+    queryFn: () => fetchProjects(),
+  });
+  const { data: servicesData = [] } = useQuery({
+    queryKey: ["services", "active"],
+    queryFn: async () => {
+      const { data } = await supabase.from("services").select("*").eq("is_active", true);
+      return data || [];
+    },
+  });
   const services = servicesData as any[];
   const selectedClient = clients.find((client) => client.id === job?.client_id);
   const selectedProject = projects.find((project) => project.id === job?.project_id);
@@ -503,13 +651,29 @@ export function JobSheet({
     if (!job?.id) return;
 
     const channel = supabase.channel(`job-room-${job.id}`);
-    
+
     channel
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'job_checklist', filter: `job_id=eq.${job.id}` }, () => qc.invalidateQueries({ queryKey: ["job-checklist", job.id] }))
-      
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'job_history', filter: `job_id=eq.${job.id}` }, () => qc.invalidateQueries({ queryKey: ["job-history", job.id] }))
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'job_comments', filter: `job_id=eq.${job.id}` }, () => qc.invalidateQueries({ queryKey: ["job-internal-notes", job.id] }))
-      .on('postgres_changes', { event: 'UPDATE', schema: 'public', table: 'jobs', filter: `id=eq.${job.id}` }, () => qc.invalidateQueries({ queryKey: ["jobs"] }))
+      .on(
+        "postgres_changes",
+        { event: "*", schema: "public", table: "job_checklist", filter: `job_id=eq.${job.id}` },
+        () => qc.invalidateQueries({ queryKey: ["job-checklist", job.id] }),
+      )
+
+      .on(
+        "postgres_changes",
+        { event: "*", schema: "public", table: "job_history", filter: `job_id=eq.${job.id}` },
+        () => qc.invalidateQueries({ queryKey: ["job-history", job.id] }),
+      )
+      .on(
+        "postgres_changes",
+        { event: "*", schema: "public", table: "job_comments", filter: `job_id=eq.${job.id}` },
+        () => qc.invalidateQueries({ queryKey: ["job-internal-notes", job.id] }),
+      )
+      .on(
+        "postgres_changes",
+        { event: "UPDATE", schema: "public", table: "jobs", filter: `id=eq.${job.id}` },
+        () => qc.invalidateQueries({ queryKey: ["jobs"] }),
+      )
       .subscribe();
 
     return () => {
@@ -517,13 +681,78 @@ export function JobSheet({
     };
   }, [job?.id, qc]);
 
-
   useEffect(() => {
-    if (job) {
-      setTitle(job.title);
-      setObservations(job.description || "");
+    if (!job) {
+      metadataInitializedRef.current = null;
+      return;
     }
-  }, [job?.id]);
+
+    const metadataSource = {
+      ...(job as unknown as Record<string, unknown>),
+      editorial_posts: linkedEditorialPost ?? (job as any).editorial_posts,
+    };
+    const hasEditorialPostReference =
+      !!(job as any).editorial_post_id || !!(job as any).editorial_posts;
+    if (
+      hasEditorialPostReference &&
+      linkedEditorialPostPending &&
+      !linkedEditorialPost &&
+      !(job as any).editorial_posts
+    )
+      return;
+    if (metadataInitializedRef.current === job.id) return;
+
+    setTitle(job.title);
+    setObservations(job.description || "");
+    const metadata = getJobContentMetadata(metadataSource);
+    setSocialNetwork(metadata.socialNetwork);
+    setContentFormat(metadata.contentFormat);
+    metadataInitializedRef.current = job.id;
+  }, [job, linkedEditorialPost, linkedEditorialPostPending]);
+
+  const handleContentMetadataChange = useCallback(
+    (next: { socialNetwork?: SocialNetwork; contentFormat?: JobContentFormat }) => {
+      if (!job) return;
+
+      const currentCustomFields =
+        job.custom_fields &&
+        typeof job.custom_fields === "object" &&
+        !Array.isArray(job.custom_fields)
+          ? (job.custom_fields as Record<string, unknown>)
+          : {};
+      const selectedSocialNetwork = next.socialNetwork ?? socialNetwork;
+      const selectedContentFormat = next.contentFormat ?? contentFormat;
+      const customFields = mergeJobMetadata(currentCustomFields, {
+        socialNetwork: selectedSocialNetwork,
+        contentFormat: selectedContentFormat,
+        titleComplement: getJobTitleComplement({
+          ...(job as unknown as Record<string, unknown>),
+          custom_fields: currentCustomFields,
+          editorial_posts: linkedEditorialPost ?? (job as any).editorial_posts,
+        }),
+        socialNetworkManual:
+          next.socialNetwork !== undefined || currentCustomFields.social_network_manual === true
+            ? true
+            : undefined,
+        contentFormatManual:
+          next.contentFormat !== undefined || currentCustomFields.content_format_manual === true
+            ? true
+            : undefined,
+      });
+      const normalizedTitle = normalizeJobTitle({
+        ...(job as unknown as Record<string, unknown>),
+        title: job.title,
+        custom_fields: customFields,
+        editorial_posts: linkedEditorialPost ?? (job as any).editorial_posts,
+      });
+
+      setSocialNetwork(selectedSocialNetwork);
+      setContentFormat(selectedContentFormat);
+      setTitle(normalizedTitle);
+      updateMut.mutate({ custom_fields: customFields, title: normalizedTitle } as Partial<Job>);
+    },
+    [contentFormat, job, linkedEditorialPost, socialNetwork, updateMut],
+  );
 
   const uploadFiles = async (files: File[]) => {
     if (!job || files.length === 0) return;
@@ -532,28 +761,32 @@ export function JobSheet({
       let firstImageUrl: string | null = null;
 
       for (const file of files) {
-        const fileExt = file.name.split('.').pop();
+        const fileExt = file.name.split(".").pop();
         const filePath = `${job.id}/${Math.random()}.${fileExt}`;
 
         const { error: uploadError } = await supabase.storage
-          .from('job-attachments')
+          .from("job-attachments")
           .upload(filePath, file);
 
         if (uploadError) throw uploadError;
 
-        const { data: { publicUrl } } = supabase.storage
-          .from('job-attachments')
-          .getPublicUrl(filePath);
+        const {
+          data: { publicUrl },
+        } = supabase.storage.from("job-attachments").getPublicUrl(filePath);
 
         await addJobAttachment({
           job_id: job.id,
           file_name: file.name,
           file_url: publicUrl,
           file_type: file.type,
-          file_size: file.size
+          file_size: file.size,
         });
 
-        if (!firstImageUrl && (file.type.startsWith("image/") || ["jpg", "jpeg", "png", "webp", "gif"].includes((fileExt || "").toLowerCase()))) {
+        if (
+          !firstImageUrl &&
+          (file.type.startsWith("image/") ||
+            ["jpg", "jpeg", "png", "webp", "gif"].includes((fileExt || "").toLowerCase()))
+        ) {
           firstImageUrl = publicUrl;
         }
       }
@@ -561,15 +794,23 @@ export function JobSheet({
       // Auto-sincronização de capa para o post editorial vinculado se houver anexo de imagem
       if (firstImageUrl) {
         if (job.editorial_post_id) {
-          await supabase.from('editorial_posts').update({ cover_url: firstImageUrl } as any).eq('id', job.editorial_post_id);
+          await supabase
+            .from("editorial_posts")
+            .update({ cover_url: firstImageUrl } as any)
+            .eq("id", job.editorial_post_id);
         }
-        await supabase.from('editorial_posts').update({ cover_url: firstImageUrl } as any).eq('job_id', job.id);
+        await supabase
+          .from("editorial_posts")
+          .update({ cover_url: firstImageUrl } as any)
+          .eq("job_id", job.id);
         qc.invalidateQueries({ queryKey: ["editorial-posts"] });
         qc.invalidateQueries({ queryKey: ["jobs"] });
       }
 
       qc.invalidateQueries({ queryKey: ["job-attachments", job.id] });
-      toast.success(files.length > 1 ? `${files.length} arquivos enviados!` : "Arquivo enviado com sucesso!");
+      toast.success(
+        files.length > 1 ? `${files.length} arquivos enviados!` : "Arquivo enviado com sucesso!",
+      );
     } catch (error: any) {
       toast.error("Erro no upload: " + error.message);
     } finally {
@@ -590,7 +831,10 @@ export function JobSheet({
     const handlePaste = (e: ClipboardEvent) => {
       // Ignorar se estiver digitando em campo de texto onde o paste seja texto
       const activeEl = document.activeElement;
-      const isTextInput = activeEl?.tagName === "INPUT" || activeEl?.tagName === "TEXTAREA" || activeEl?.getAttribute("contenteditable") === "true";
+      const isTextInput =
+        activeEl?.tagName === "INPUT" ||
+        activeEl?.tagName === "TEXTAREA" ||
+        activeEl?.getAttribute("contenteditable") === "true";
 
       const items = e.clipboardData?.items;
       if (!items) return;
@@ -615,7 +859,6 @@ export function JobSheet({
   }, [open, job?.id]);
 
   const [isDragging, setIsDragging] = useState(false);
-
 
   const deleteMut = useMutation({
     mutationFn: () => deleteJob(job!.id),
@@ -653,7 +896,13 @@ export function JobSheet({
       await qc.cancelQueries({ queryKey: qk });
       const prev = qc.getQueryData<any[]>(qk);
       const tempId = Math.random().toString(36).substring(7);
-      const newItem = { id: tempId, job_id: job!.id, content, done: false, order_index: (prev?.length || 0) + 1 };
+      const newItem = {
+        id: tempId,
+        job_id: job!.id,
+        content,
+        done: false,
+        order_index: (prev?.length || 0) + 1,
+      };
       qc.setQueryData<any[]>(qk, (old) => [...(old ?? []), newItem]);
       setDraft("");
       return { prev };
@@ -663,7 +912,7 @@ export function JobSheet({
     },
     onError: (_e, _v, ctx) => {
       if (ctx?.prev) qc.setQueryData(["job-checklist", job!.id], ctx.prev);
-    }
+    },
   });
 
   const toggleItemMut = useMutation({
@@ -683,23 +932,27 @@ export function JobSheet({
 
       // Step 3: Optimistically update to the new value
       qc.setQueryData<any[]>(["job-checklist", job!.id], (old) =>
-        (old ?? []).map((item) => (item.id === id ? { ...item, done } : item))
+        (old ?? []).map((item) => (item.id === id ? { ...item, done } : item)),
       );
 
       // Recalculate progress for UI feedback
-      const currentItems = (prevChecklist || []).map(it => it.id === id ? { ...it, done } : it);
+      const currentItems = (prevChecklist || []).map((it) => (it.id === id ? { ...it, done } : it));
       const totalCount = currentItems.length;
-      const completedCount = currentItems.filter(it => it.done).length;
+      const completedCount = currentItems.filter((it) => it.done).length;
       const progress = totalCount > 0 ? Math.round((completedCount / totalCount) * 100) : 0;
 
       qc.setQueriesData({ queryKey: ["jobs"] }, (old: any) => {
         if (!old || !Array.isArray(old)) return old;
-        return old.map(j => (j.id === job!.id ? { 
-          ...j, 
-          completed_steps: completedCount, 
-          total_steps: totalCount, 
-          progress_percentage: progress 
-        } : j));
+        return old.map((j) =>
+          j.id === job!.id
+            ? {
+                ...j,
+                completed_steps: completedCount,
+                total_steps: totalCount,
+                progress_percentage: progress,
+              }
+            : j,
+        );
       });
 
       // Return context with snapshots
@@ -713,7 +966,7 @@ export function JobSheet({
       if (context?.prevJobs) {
         qc.setQueryData(["jobs"], context.prevJobs);
       }
-      
+
       console.error("ERRO COMPLETO DO SUPABASE AO ATUALIZAR CHECKLIST:", err);
       toast.error("Falha ao atualizar checklist");
     },
@@ -730,16 +983,18 @@ export function JobSheet({
       const qk = ["job-checklist", job!.id];
       await qc.cancelQueries({ queryKey: qk });
       const prev = qc.getQueryData<any[]>(qk);
-      qc.setQueryData<any[]>(qk, (old) => (old ?? []).filter(it => it.id !== id));
+      qc.setQueryData<any[]>(qk, (old) => (old ?? []).filter((it) => it.id !== id));
       return { prev };
     },
     onSuccess: () => qc.invalidateQueries({ queryKey: ["job-checklist", job!.id] }),
     onError: (_e, _v, ctx) => {
       if (ctx?.prev) qc.setQueryData(["job-checklist", job!.id], ctx.prev);
-    }
+    },
   });
 
-  const dndSensors = useSensors(useSensor(PointerSensor, { activationConstraint: { distance: 5 } }));
+  const dndSensors = useSensors(
+    useSensor(PointerSensor, { activationConstraint: { distance: 5 } }),
+  );
 
   const handleChecklistDragEnd = (event: DragEndEvent) => {
     const { active, over } = event;
@@ -749,15 +1004,15 @@ export function JobSheet({
     const oldIndex = current.findIndex((i) => i.id === active.id);
     const newIndex = current.findIndex((i) => i.id === over.id);
     if (oldIndex < 0 || newIndex < 0) return;
-    const reordered = arrayMove(current, oldIndex, newIndex).map((it, idx) => ({ ...it, order_index: idx }));
+    const reordered = arrayMove(current, oldIndex, newIndex).map((it, idx) => ({
+      ...it,
+      order_index: idx,
+    }));
     qc.setQueryData(qk, reordered);
     reorderChecklist(reordered.map((it) => ({ id: it.id, order_index: it.order_index })))
       .then(() => qc.invalidateQueries({ queryKey: qk }))
       .catch(() => qc.setQueryData(qk, current));
   };
-
-
-
 
   const { data: profiles = [] } = useQuery({ queryKey: ["profiles"], queryFn: fetchProfiles });
   const [currentUser, setCurrentUser] = useState<any>(null);
@@ -766,22 +1021,28 @@ export function JobSheet({
     supabase.auth.getUser().then(({ data }) => setCurrentUser(data.user));
   }, []);
 
-  const isAdmin = currentUser?.user_metadata?.role === 'admin' || currentUser?.email === 'admin@ops.com';
-
+  const isAdmin =
+    currentUser?.user_metadata?.role === "admin" || currentUser?.email === "admin@ops.com";
 
   if (!job) return null;
 
   const totalStages = checklist.length;
-  const completedStages = checklist.filter(c => c.done).length;
+  const completedStages = checklist.filter((c) => c.done).length;
   const progressPercent = totalStages > 0 ? Math.round((completedStages / totalStages) * 100) : 0;
 
   return (
-    <Sheet open={open} onOpenChange={(o) => {
-      if (!o) {
-        onClose();
-      }
-    }}>
-      <SheetContent key={job.id} className="bg-card border-border/60 w-full p-0 sm:max-w-[1240px] xl:max-w-[1360px] overflow-hidden flex flex-col h-[100dvh] sm:h-[94vh] sm:rounded-2xl sm:my-auto sm:mr-6 shadow-2xl [&>button]:hidden sm:[&>button]:inline-flex">
+    <Sheet
+      open={open}
+      onOpenChange={(o) => {
+        if (!o) {
+          onClose();
+        }
+      }}
+    >
+      <SheetContent
+        key={job.id}
+        className="bg-card border-border/60 w-full p-0 sm:max-w-[1240px] xl:max-w-[1360px] overflow-hidden flex flex-col h-[100dvh] sm:h-[94vh] sm:rounded-2xl sm:my-auto sm:mr-6 shadow-2xl [&>button]:hidden sm:[&>button]:inline-flex"
+      >
         <div className="flex flex-col flex-1 overflow-hidden">
           {/* Header */}
           <div className="px-4 sm:px-6 py-3.5 sm:py-4 border-b border-border/60 bg-card flex items-center justify-between gap-3 sm:gap-4 shrink-0">
@@ -791,7 +1052,8 @@ export function JobSheet({
                   Job #{job.id.slice(0, 8)}
                 </span>
                 <span className="inline-flex items-center px-1.5 py-0.5 rounded text-[10px] font-mono-kasa uppercase tracking-wider font-semibold border border-border/60 text-muted-foreground bg-muted/20">
-                  {JOB_STATUS_LABELS[job.status as keyof typeof JOB_STATUS_LABELS]?.label || job.status}
+                  {JOB_STATUS_LABELS[job.status as keyof typeof JOB_STATUS_LABELS]?.label ||
+                    job.status}
                 </span>
               </div>
               <input
@@ -801,6 +1063,68 @@ export function JobSheet({
                 className="bg-transparent border-none outline-none w-full focus:ring-0 p-0 font-display text-base sm:text-lg lg:text-xl font-bold text-foreground truncate"
                 placeholder="Título do job"
               />
+              <div className="grid grid-cols-2 gap-2 mt-2 max-w-xl">
+                <div className="flex items-center gap-1.5 min-w-0">
+                  <Label
+                    htmlFor="job-social-network"
+                    className="text-[10px] text-muted-foreground shrink-0"
+                  >
+                    Rede
+                  </Label>
+                  <Select
+                    value={socialNetwork}
+                    onValueChange={(value) =>
+                      handleContentMetadataChange({ socialNetwork: value as SocialNetwork })
+                    }
+                  >
+                    <SelectTrigger
+                      id="job-social-network"
+                      className="h-7 min-w-0 flex-1 text-[11px] bg-muted/20 border-border/60"
+                    >
+                      <SelectValue placeholder="Selecionar rede" />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {JOB_SOCIAL_NETWORKS.map((network) => (
+                        <SelectItem key={network.value} value={network.value} className="text-xs">
+                          {network.label}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                </div>
+                <div className="flex items-center gap-1.5 min-w-0">
+                  <Label
+                    htmlFor="job-content-format"
+                    className="text-[10px] text-muted-foreground shrink-0"
+                  >
+                    Formato
+                  </Label>
+                  <Select
+                    value={contentFormat}
+                    onValueChange={(value) =>
+                      handleContentMetadataChange({ contentFormat: value as JobContentFormat })
+                    }
+                  >
+                    <SelectTrigger
+                      id="job-content-format"
+                      className="h-7 min-w-0 flex-1 text-[11px] bg-muted/20 border-border/60"
+                    >
+                      <SelectValue placeholder="Selecionar formato" />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {JOB_CONTENT_FORMATS.map((formatOption) => (
+                        <SelectItem
+                          key={formatOption.value}
+                          value={formatOption.value}
+                          className="text-xs"
+                        >
+                          {formatOption.label}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                </div>
+              </div>
             </div>
             <div className="flex items-center gap-2 shrink-0">
               <Button
@@ -882,10 +1206,14 @@ export function JobSheet({
                     <div className="flex items-center justify-between">
                       <div className="flex items-center gap-2">
                         <CheckSquare className="size-4 text-foreground" />
-                        <span className="text-xs font-semibold text-foreground">Etapas de Execução</span>
+                        <span className="text-xs font-semibold text-foreground">
+                          Etapas de Execução
+                        </span>
                       </div>
                       <div className="flex items-center gap-2 text-[11px] font-mono-kasa tabular-nums text-muted-foreground">
-                        <span>{completedStages}/{totalStages}</span>
+                        <span>
+                          {completedStages}/{totalStages}
+                        </span>
                         <span className="font-semibold text-foreground">{progressPercent}%</span>
                       </div>
                     </div>
@@ -906,7 +1234,7 @@ export function JobSheet({
                               key={item.id}
                               item={item}
                               team={team}
-                              jobId={job.id}
+                              freelancers={freelancers}
                               dueDate={checklistDueDates[item.id]}
                               onToggle={(id, done) => toggleItemMut.mutate({ id, done })}
                               onDelete={(id) => delItemMut.mutate(id)}
@@ -950,7 +1278,9 @@ export function JobSheet({
                     <div className="flex items-center justify-between">
                       <div className="flex items-center gap-2">
                         <Paperclip className="size-4 text-foreground" />
-                        <span className="text-xs font-semibold text-foreground">Anexos ({attachments.length})</span>
+                        <span className="text-xs font-semibold text-foreground">
+                          Anexos ({attachments.length})
+                        </span>
                       </div>
                       <Button
                         variant="ghost"
@@ -978,7 +1308,9 @@ export function JobSheet({
                           >
                             <button
                               type="button"
-                              onClick={() => setViewerConfig({ url: file.file_url, name: file.file_name })}
+                              onClick={() =>
+                                setViewerConfig({ url: file.file_url, name: file.file_name })
+                              }
                               className="block w-full text-left"
                             >
                               <FileThumbnail
@@ -989,12 +1321,15 @@ export function JobSheet({
                                 className="rounded-none ring-0 border-b border-border/60"
                               />
                               <div className="p-1.5">
-                                <p className="text-[11px] font-medium truncate text-foreground">{file.file_name}</p>
+                                <p className="text-[11px] font-medium truncate text-foreground">
+                                  {file.file_name}
+                                </p>
                               </div>
                             </button>
 
                             <div className="absolute top-1 right-1 flex items-center gap-1 opacity-0 group-hover:opacity-100 transition-opacity bg-card/90 backdrop-blur-xs p-0.5 rounded border border-border/60">
-                              {(file.file_type?.startsWith("image/") || /\.(jpg|jpeg|png|webp|gif|svg)$/i.test(file.file_name)) && (
+                              {(file.file_type?.startsWith("image/") ||
+                                /\.(jpg|jpeg|png|webp|gif|svg)$/i.test(file.file_name)) && (
                                 <Button
                                   variant="ghost"
                                   size="icon"
@@ -1005,21 +1340,33 @@ export function JobSheet({
                                     try {
                                       // 1. Atualiza custom_fields do job
                                       const updatedCustomFields = {
-                                        ...(((job as any)?.custom_fields as Record<string, any>) || {}),
+                                        ...(((job as any)?.custom_fields as Record<string, any>) ||
+                                          {}),
                                         cover_url: file.file_url,
                                       };
-                                      await supabase.from("jobs").update({
-                                        custom_fields: updatedCustomFields,
-                                      } as any).eq("id", job.id);
+                                      await supabase
+                                        .from("jobs")
+                                        .update({
+                                          custom_fields: updatedCustomFields,
+                                        } as any)
+                                        .eq("id", job.id);
 
                                       // 2. Atualiza post editorial vinculado se houver
                                       if (job.editorial_post_id) {
-                                        await supabase.from('editorial_posts').update({ cover_url: file.file_url } as any).eq('id', job.editorial_post_id);
+                                        await supabase
+                                          .from("editorial_posts")
+                                          .update({ cover_url: file.file_url } as any)
+                                          .eq("id", job.editorial_post_id);
                                       }
-                                      await supabase.from('editorial_posts').update({ cover_url: file.file_url } as any).eq('job_id', job.id);
+                                      await supabase
+                                        .from("editorial_posts")
+                                        .update({ cover_url: file.file_url } as any)
+                                        .eq("job_id", job.id);
 
                                       qc.invalidateQueries({ queryKey: ["editorial-posts"] });
-                                      qc.invalidateQueries({ queryKey: ["editorial-post-linked", job.id] });
+                                      qc.invalidateQueries({
+                                        queryKey: ["editorial-post-linked", job.id],
+                                      });
                                       qc.invalidateQueries({ queryKey: ["jobs"] });
                                       qc.invalidateQueries({ queryKey: ["job", job.id] });
                                       toast.success("Imagem definida como capa do post e do job!");
@@ -1037,7 +1384,10 @@ export function JobSheet({
                                   size="icon"
                                   className="size-6 text-muted-foreground hover:text-foreground"
                                   title="Enviar para aprovação"
-                                  onClick={(e) => { e.stopPropagation(); setApprovalDialog({ url: file.file_url, name: file.file_name }); }}
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    setApprovalDialog({ url: file.file_url, name: file.file_name });
+                                  }}
                                 >
                                   <Send className="size-3" />
                                 </Button>
@@ -1049,9 +1399,14 @@ export function JobSheet({
                                 onClick={async (e) => {
                                   e.stopPropagation();
                                   if (confirm("Deseja remover este anexo?")) {
-                                    const { error } = await supabase.from('job_attachments').delete().eq('id', file.id);
+                                    const { error } = await supabase
+                                      .from("job_attachments")
+                                      .delete()
+                                      .eq("id", file.id);
                                     if (!error) {
-                                      qc.invalidateQueries({ queryKey: ["job-attachments", job.id] });
+                                      qc.invalidateQueries({
+                                        queryKey: ["job-attachments", job.id],
+                                      });
                                       toast.success("Anexo removido");
                                     }
                                   }
@@ -1073,10 +1428,17 @@ export function JobSheet({
                         </span>
                         <div className="space-y-1.5">
                           {approvalItems.map((it: ApprovalItem) => (
-                            <div key={it.id} className="flex items-center justify-between p-2 rounded-md bg-muted/30 border border-border/60 text-xs">
+                            <div
+                              key={it.id}
+                              className="flex items-center justify-between p-2 rounded-md bg-muted/30 border border-border/60 text-xs"
+                            >
                               <span className="truncate font-medium">{it.title}</span>
                               <span className="text-[10px] font-mono-kasa uppercase tracking-wider text-muted-foreground">
-                                {it.status === 'approved' ? '✓ Aprovado' : it.status === 'rejected' ? 'Ajustes' : 'Aguardando'}
+                                {it.status === "approved"
+                                  ? "✓ Aprovado"
+                                  : it.status === "rejected"
+                                    ? "Ajustes"
+                                    : "Aguardando"}
                               </span>
                             </div>
                           ))}
@@ -1087,16 +1449,15 @@ export function JobSheet({
 
                   {/* Seção de Comentários Internos & Menções (@) */}
                   <div className="p-4 rounded-xl border border-border/60 bg-card">
-                    <JobCommentsSection
-                      jobId={job.id}
-                      jobTitle={job.title}
-                      team={team}
-                    />
+                    <JobCommentsSection jobId={job.id} jobTitle={job.title} team={team} />
                   </div>
 
                   {/* Histórico & Atividades Accordion */}
                   <Accordion type="single" collapsible className="w-full">
-                    <AccordionItem value="history" className="border border-border/60 rounded-lg px-4 bg-card overflow-hidden">
+                    <AccordionItem
+                      value="history"
+                      className="border border-border/60 rounded-lg px-4 bg-card overflow-hidden"
+                    >
                       <AccordionTrigger className="hover:no-underline py-3 text-xs font-semibold">
                         <div className="flex items-center gap-2">
                           <History className="size-3.5 text-muted-foreground" />
@@ -1159,7 +1520,10 @@ export function JobSheet({
                     ) : (
                       <div
                         ref={coverDropRef}
-                        onDragOver={(e) => { e.preventDefault(); setCoverDragging(true); }}
+                        onDragOver={(e) => {
+                          e.preventDefault();
+                          setCoverDragging(true);
+                        }}
                         onDragLeave={() => setCoverDragging(false)}
                         onDrop={(e) => {
                           e.preventDefault();
@@ -1168,7 +1532,9 @@ export function JobSheet({
                           if (f) handleCoverUploadDirect(f);
                         }}
                         className={`flex flex-col items-center justify-center h-24 rounded-md border-2 border-dashed transition-all p-2 text-center ${
-                          coverDragging ? "border-primary bg-primary/10" : "border-border/70 hover:border-primary/50 bg-muted/20"
+                          coverDragging
+                            ? "border-primary bg-primary/10"
+                            : "border-border/70 hover:border-primary/50 bg-muted/20"
                         }`}
                       >
                         <label className="cursor-pointer flex flex-col items-center gap-1 w-full">
@@ -1204,20 +1570,37 @@ export function JobSheet({
 
                     {/* Status */}
                     <div className="space-y-1">
-                      <Label className="text-[11px] font-medium text-muted-foreground">Status</Label>
+                      <Label className="text-[11px] font-medium text-muted-foreground">
+                        Status
+                      </Label>
                       <Select
                         value={(job as any).status}
-                        onValueChange={(v) => updateMut.mutate({ status: v, done_at: v === 'done' ? new Date().toISOString() : null } as any)}
+                        onValueChange={(v) =>
+                          updateMut.mutate({
+                            status: v,
+                            done_at: v === "done" ? new Date().toISOString() : null,
+                          } as any)
+                        }
                       >
                         <SelectTrigger className="h-8 text-xs font-mono-kasa bg-card border-border/60">
                           <SelectValue />
                         </SelectTrigger>
                         <SelectContent>
-                          <SelectItem value="not_started" className="text-xs font-mono-kasa">Nova Demanda</SelectItem>
-                          <SelectItem value="in_progress" className="text-xs font-mono-kasa">Em Andamento</SelectItem>
-                          <SelectItem value="review" className="text-xs font-mono-kasa">Em Correção</SelectItem>
-                          <SelectItem value="done" className="text-xs font-mono-kasa">Concluído</SelectItem>
-                          <SelectItem value="paused" className="text-xs font-mono-kasa">Aguardando Cliente</SelectItem>
+                          <SelectItem value="not_started" className="text-xs font-mono-kasa">
+                            Nova Demanda
+                          </SelectItem>
+                          <SelectItem value="in_progress" className="text-xs font-mono-kasa">
+                            Em Andamento
+                          </SelectItem>
+                          <SelectItem value="review" className="text-xs font-mono-kasa">
+                            Em Correção
+                          </SelectItem>
+                          <SelectItem value="done" className="text-xs font-mono-kasa">
+                            Concluído
+                          </SelectItem>
+                          <SelectItem value="paused" className="text-xs font-mono-kasa">
+                            Aguardando Cliente
+                          </SelectItem>
                         </SelectContent>
                       </Select>
                     </div>
@@ -1225,7 +1608,9 @@ export function JobSheet({
                     {/* Prioridade & Prazo Final */}
                     <div className="grid grid-cols-2 gap-2.5">
                       <div className="space-y-1">
-                        <Label className="text-[11px] font-medium text-muted-foreground">Prioridade</Label>
+                        <Label className="text-[11px] font-medium text-muted-foreground">
+                          Prioridade
+                        </Label>
                         <Select
                           value={job.priority}
                           onValueChange={(v) => updateMut.mutate({ priority: v })}
@@ -1234,18 +1619,30 @@ export function JobSheet({
                             <SelectValue />
                           </SelectTrigger>
                           <SelectContent>
-                            <SelectItem value="high" className="text-xs font-mono-kasa">Alta</SelectItem>
-                            <SelectItem value="normal" className="text-xs font-mono-kasa">Normal</SelectItem>
-                            <SelectItem value="low" className="text-xs font-mono-kasa">Baixa</SelectItem>
+                            <SelectItem value="high" className="text-xs font-mono-kasa">
+                              Alta
+                            </SelectItem>
+                            <SelectItem value="normal" className="text-xs font-mono-kasa">
+                              Normal
+                            </SelectItem>
+                            <SelectItem value="low" className="text-xs font-mono-kasa">
+                              Baixa
+                            </SelectItem>
                           </SelectContent>
                         </Select>
                       </div>
 
                       <div className="space-y-1">
-                        <Label className="text-[11px] font-medium text-muted-foreground">Prazo Final</Label>
+                        <Label className="text-[11px] font-medium text-muted-foreground">
+                          Prazo Final
+                        </Label>
                         <Input
                           type="date"
-                          value={job.due_date ? format(new Date(job.due_date + 'T12:00:00'), 'yyyy-MM-dd') : ''}
+                          value={
+                            job.due_date
+                              ? format(new Date(job.due_date + "T12:00:00"), "yyyy-MM-dd")
+                              : ""
+                          }
                           onChange={(e) => updateMut.mutate({ due_date: e.target.value || null })}
                           className="h-8 text-xs font-mono-kasa bg-card border-border/60"
                         />
@@ -1259,13 +1656,17 @@ export function JobSheet({
                       </Label>
                       <Select
                         value={(job as any).main_responsible_id || "none"}
-                        onValueChange={(v) => updateMut.mutate({ main_responsible_id: v === "none" ? null : v } as any)}
+                        onValueChange={(v) =>
+                          updateMut.mutate({ main_responsible_id: v === "none" ? null : v } as any)
+                        }
                       >
                         <SelectTrigger className="h-8 text-xs bg-card border-border/60">
                           <SelectValue placeholder="Selecione o responsável" />
                         </SelectTrigger>
                         <SelectContent>
-                          <SelectItem value="none" className="text-xs">Sem Responsável</SelectItem>
+                          <SelectItem value="none" className="text-xs">
+                            Sem Responsável
+                          </SelectItem>
                           {team.map((p) => (
                             <SelectItem key={p.id} value={p.id} className="text-xs cursor-pointer">
                               {p.display_name || p.full_name}
@@ -1282,18 +1683,28 @@ export function JobSheet({
 
                       {/* Cliente */}
                       <div className="space-y-1">
-                        <Label className="text-[11px] font-medium text-muted-foreground">Cliente</Label>
+                        <Label className="text-[11px] font-medium text-muted-foreground">
+                          Cliente
+                        </Label>
                         <Select
                           value={(job as any).client_id || "none"}
-                          onValueChange={(v) => updateMut.mutate({ client_id: v === "none" ? null : v } as any)}
+                          onValueChange={(v) =>
+                            updateMut.mutate({ client_id: v === "none" ? null : v } as any)
+                          }
                         >
                           <SelectTrigger className="h-8 text-xs bg-card border-border/60">
                             <SelectValue placeholder="Selecione um cliente" />
                           </SelectTrigger>
                           <SelectContent>
-                            <SelectItem value="none" className="text-xs">Sem Cliente</SelectItem>
+                            <SelectItem value="none" className="text-xs">
+                              Sem Cliente
+                            </SelectItem>
                             {clients.map((c) => (
-                              <SelectItem key={c.id} value={c.id} className="text-xs cursor-pointer">
+                              <SelectItem
+                                key={c.id}
+                                value={c.id}
+                                className="text-xs cursor-pointer"
+                              >
                                 {c.company || c.name}
                               </SelectItem>
                             ))}
@@ -1303,20 +1714,33 @@ export function JobSheet({
 
                       {/* Projeto */}
                       <div className="space-y-1">
-                        <Label className="text-[11px] font-medium text-muted-foreground">Projeto</Label>
+                        <Label className="text-[11px] font-medium text-muted-foreground">
+                          Projeto
+                        </Label>
                         <Select
                           value={(job as any).project_id || "none"}
-                          onValueChange={(v) => updateMut.mutate({ project_id: v === "none" ? null : v } as any)}
+                          onValueChange={(v) =>
+                            updateMut.mutate({ project_id: v === "none" ? null : v } as any)
+                          }
                         >
                           <SelectTrigger className="h-8 text-xs bg-card border-border/60">
                             <SelectValue placeholder="Selecione um projeto" />
                           </SelectTrigger>
                           <SelectContent>
-                            <SelectItem value="none" className="text-xs">Sem Projeto</SelectItem>
+                            <SelectItem value="none" className="text-xs">
+                              Sem Projeto
+                            </SelectItem>
                             {projects
-                              .filter(p => !(job as any).client_id || p.client_id === (job as any).client_id)
+                              .filter(
+                                (p) =>
+                                  !(job as any).client_id || p.client_id === (job as any).client_id,
+                              )
                               .map((p) => (
-                                <SelectItem key={p.id} value={p.id} className="text-xs cursor-pointer">
+                                <SelectItem
+                                  key={p.id}
+                                  value={p.id}
+                                  className="text-xs cursor-pointer"
+                                >
                                   {p.name}
                                 </SelectItem>
                               ))}
@@ -1327,12 +1751,16 @@ export function JobSheet({
                       {/* Mostrar no Portal */}
                       <div className="flex items-center justify-between gap-3 p-2.5 rounded-md border border-border/60 bg-card mt-2">
                         <div className="space-y-0.5">
-                          <Label className="text-xs font-medium text-foreground">Visível no Portal</Label>
+                          <Label className="text-xs font-medium text-foreground">
+                            Visível no Portal
+                          </Label>
                           <p className="text-[10px] text-muted-foreground">Minha Kasa</p>
                         </div>
                         <Checkbox
                           checked={!!(job as any).show_in_portal}
-                          onCheckedChange={(v) => updateMut.mutate({ show_in_portal: v === true } as any)}
+                          onCheckedChange={(v) =>
+                            updateMut.mutate({ show_in_portal: v === true } as any)
+                          }
                           className="size-4 data-[state=checked]:bg-foreground data-[state=checked]:text-background"
                         />
                       </div>
@@ -1342,7 +1770,10 @@ export function JobSheet({
                       <Button
                         variant="ghost"
                         size="sm"
-                        onClick={() => confirm("Tem certeza que deseja remover este job permanentemente?") && deleteMut.mutate()}
+                        onClick={() =>
+                          confirm("Tem certeza que deseja remover este job permanentemente?") &&
+                          deleteMut.mutate()
+                        }
                         className="h-7 px-2 text-xs text-destructive hover:text-destructive hover:bg-destructive/10"
                       >
                         <Trash2 className="size-3.5 mr-1" /> Excluir
@@ -1425,7 +1856,10 @@ function RejectedFeedback({ item }: { item: ApprovalItem }) {
       </p>
       {rejectedSlides.length > 0 && (
         <p className="text-[11px] text-foreground/70">
-          Slides com ajuste: <span className="font-semibold text-foreground">{rejectedSlides.map((n) => `#${n}`).join(", ")}</span>
+          Slides com ajuste:{" "}
+          <span className="font-semibold text-foreground">
+            {rejectedSlides.map((n) => `#${n}`).join(", ")}
+          </span>
         </p>
       )}
       {item.feedback && (
@@ -1436,7 +1870,10 @@ function RejectedFeedback({ item }: { item: ApprovalItem }) {
       {changeRequests.map((c) => {
         const slideNum = c.slide_id ? slideIndexById.get(c.slide_id) : null;
         return (
-          <div key={c.id} className="text-xs text-foreground/85 bg-background border border-border rounded-md p-2 leading-relaxed">
+          <div
+            key={c.id}
+            className="text-xs text-foreground/85 bg-background border border-border rounded-md p-2 leading-relaxed"
+          >
             <div className="flex items-center gap-2 mb-1 text-[10px] text-foreground/50 uppercase tracking-wider font-bold">
               <span>{c.author_name || "Cliente"}</span>
               {slideNum && <span className="text-orange-500">· Slide #{slideNum}</span>}
@@ -1499,7 +1936,11 @@ function InternalNotesSection({
       setBody("");
       setMentions([]);
       qc.invalidateQueries({ queryKey: ["job-internal-notes", jobId] });
-      toast.success(mentions.length > 0 ? `Observação registrada — ${mentions.length} usuário(s) notificado(s)` : "Observação registrada");
+      toast.success(
+        mentions.length > 0
+          ? `Observação registrada — ${mentions.length} usuário(s) notificado(s)`
+          : "Observação registrada",
+      );
     },
     onError: (e: Error) => toast.error(e.message),
   });
@@ -1569,18 +2010,16 @@ function InternalNotesSection({
                     {team.map((p: any) => {
                       const checked = mentions.some((m) => m.id === p.id);
                       return (
-                        <CommandItem
-                          key={p.id}
-                          onSelect={() => toggleMention(p)}
-                          className="gap-2"
-                        >
+                        <CommandItem key={p.id} onSelect={() => toggleMention(p)} className="gap-2">
                           <Avatar className="size-5">
                             <AvatarImage src={p.avatar_url || ""} />
                             <AvatarFallback className="text-[9px] bg-primary/20 text-primary">
                               {(p.display_name || p.full_name || "?").charAt(0).toUpperCase()}
                             </AvatarFallback>
                           </Avatar>
-                          <span className="text-xs flex-1 truncate">{p.display_name || p.full_name}</span>
+                          <span className="text-xs flex-1 truncate">
+                            {p.display_name || p.full_name}
+                          </span>
                           {checked && <Check className="size-3.5 text-primary" />}
                         </CommandItem>
                       );
@@ -1612,12 +2051,19 @@ function InternalNotesSection({
         )}
         {notes.map((n: any) => {
           const author = team.find((t) => t.id === n.user_id);
-          const mentionIds: string[] = Array.isArray(n.mentions) ? n.mentions.map((m: any) => (typeof m === "string" ? m : m?.user_id || m?.id)).filter(Boolean) : [];
+          const mentionIds: string[] = Array.isArray(n.mentions)
+            ? n.mentions
+                .map((m: any) => (typeof m === "string" ? m : m?.user_id || m?.id))
+                .filter(Boolean)
+            : [];
           const mentionedUsers = mentionIds
             .map((id) => team.find((t) => t.id === id))
             .filter(Boolean);
           return (
-            <div key={n.id} className="border border-border bg-background/40 rounded-lg p-3 space-y-2">
+            <div
+              key={n.id}
+              className="border border-border bg-background/40 rounded-lg p-3 space-y-2"
+            >
               <div className="flex items-center justify-between gap-2">
                 <div className="flex items-center gap-2 min-w-0">
                   <Avatar className="size-6 shrink-0">
@@ -1626,7 +2072,9 @@ function InternalNotesSection({
                       {(author?.display_name || author?.full_name || "?").charAt(0).toUpperCase()}
                     </AvatarFallback>
                   </Avatar>
-                  <span className="text-xs font-semibold truncate">{author?.display_name || author?.full_name || "Usuário"}</span>
+                  <span className="text-xs font-semibold truncate">
+                    {author?.display_name || author?.full_name || "Usuário"}
+                  </span>
                   <span className="text-[10px] text-foreground/40 font-mono">
                     {format(new Date(n.created_at), "dd/MM · HH:mm", { locale: ptBR })}
                   </span>
@@ -1662,4 +2110,3 @@ function InternalNotesSection({
     </div>
   );
 }
-
