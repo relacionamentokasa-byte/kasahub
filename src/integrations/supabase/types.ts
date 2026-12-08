@@ -4430,6 +4430,42 @@ export type Database = {
           },
         ]
       }
+      strategic_action_calendars: {
+        Row: {
+          created_at: string
+          id: string
+          name: string
+          sort_order: number
+          strategic_node_id: string
+          updated_at: string
+        }
+        ComputedFields: never
+        Insert: {
+          created_at?: string
+          id?: string
+          name: string
+          sort_order?: number
+          strategic_node_id: string
+          updated_at?: string
+        }
+        Update: {
+          created_at?: string
+          id?: string
+          name?: string
+          sort_order?: number
+          strategic_node_id?: string
+          updated_at?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "strategic_action_calendars_strategic_node_id_fkey"
+            columns: ["strategic_node_id"]
+            isOneToOne: false
+            referencedRelation: "strategic_nodes"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       strategic_action_job_conflict_audit: {
         Row: {
           created_at: string
@@ -4460,6 +4496,7 @@ export type Database = {
       }
       strategic_action_jobs: {
         Row: {
+          calendar_id: string
           created_at: string
           id: string
           job_id: string | null
@@ -4470,6 +4507,7 @@ export type Database = {
         }
         ComputedFields: never
         Insert: {
+          calendar_id: string
           created_at?: string
           id?: string
           job_id?: string | null
@@ -4479,6 +4517,7 @@ export type Database = {
           updated_at?: string
         }
         Update: {
+          calendar_id?: string
           created_at?: string
           id?: string
           job_id?: string | null
@@ -4488,6 +4527,13 @@ export type Database = {
           updated_at?: string
         }
         Relationships: [
+          {
+            foreignKeyName: "strategic_action_jobs_calendar_id_fkey"
+            columns: ["calendar_id"]
+            isOneToOne: false
+            referencedRelation: "strategic_action_calendars"
+            referencedColumns: ["id"]
+          },
           {
             foreignKeyName: "strategic_action_jobs_job_id_fkey"
             columns: ["job_id"]
@@ -5191,18 +5237,32 @@ export type Database = {
         Args: { payload: Json; queue_name: string }
         Returns: number
       }
-      ensure_strategic_monthly_campaign: {
-        Args: {
-          p_name?: string
-          p_planning_month: string
-          p_strategic_node_id: string
-        }
-        Returns: {
-          execution_id: string
-          project_id: string
-          project_name: string
-        }[]
-      }
+      ensure_strategic_monthly_campaign:
+        | {
+            Args: {
+              p_calendar_id: string
+              p_name: string
+              p_planning_month: string
+              p_strategic_node_id: string
+            }
+            Returns: {
+              execution_id: string
+              project_id: string
+              project_name: string
+            }[]
+          }
+        | {
+            Args: {
+              p_name?: string
+              p_planning_month: string
+              p_strategic_node_id: string
+            }
+            Returns: {
+              execution_id: string
+              project_id: string
+              project_name: string
+            }[]
+          }
       fn_record_timeline_event: {
         Args: {
           p_client_id: string

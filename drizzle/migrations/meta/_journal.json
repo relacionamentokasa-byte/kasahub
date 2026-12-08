@@ -64,6 +64,13 @@
       "when": 1796755662513,
       "tag": "0008_move_nutriex_profissional_to_equilibrium",
       "breakpoints": true
+    },
+    {
+      "idx": 9,
+      "version": "7",
+      "when": 1796764494134,
+      "tag": "0009_add_strategic_calendars",
+      "breakpoints": true
     }
   ]
 }
