@@ -24,8 +24,9 @@ import {
   fetchStrategicMap,
   getPlanningRange,
   planningMonthsInRange,
-  strategicActionJobForMonth,
+  strategicActionJobsForMonth,
   strategicMapQueryKey,
+  type StrategicActionCalendar,
   type StrategicActionJob,
   type StrategicNode,
 } from "@/lib/strategic-plans-api";
@@ -84,37 +85,53 @@ function actionExecution(
   planningMonth: string,
   jobs: StrategicJob[],
   projects: Array<{ id: string; name: string }>,
+  calendars: StrategicActionCalendar[],
   actionJobs: StrategicActionJob[],
 ) {
-  const monthlyExecution = strategicActionJobForMonth(node, planningMonth, actionJobs);
-  const project = monthlyExecution?.project_id
-    ? projects.find((item) => item.id === monthlyExecution.project_id)
-    : null;
-  const projectJobs = project ? jobs.filter((item) => item.project_id === project.id) : [];
-  const job = monthlyExecution?.job_id ? jobs.find((item) => item.id === monthlyExecution.job_id) : null;
-
-  if (project) {
+  const monthlyExecutions = strategicActionJobsForMonth(node, planningMonth, actionJobs);
+  const items = monthlyExecutions.map((execution) => {
+    const linkedJob = execution.job_id
+      ? jobs.find((item) => item.id === execution.job_id)
+      : null;
+    const projectId = execution.project_id ?? linkedJob?.project_id ?? null;
+    const project = projectId
+      ? projects.find((item) => item.id === projectId)
+      : null;
+    const calendar = execution.calendar_id
+      ? calendars.find((item) => item.id === execution.calendar_id)
+      : null;
+    const projectJobs = project ? jobs.filter((item) => item.project_id === project.id) : [];
+    const displayJobs = projectJobs.length > 0 ? projectJobs : linkedJob ? [linkedJob] : [];
     const completed = projectJobs.filter((item) => item.done_at || item.status === "done" || item.status === "completed").length;
     const inProgress = projectJobs.some((item) => item.status === "in_progress");
-    return {
-      detail: `${project.name} · ${projectJobs.length} ${projectJobs.length === 1 ? "entrega" : "entregas"}`,
-      status: projectJobs.length > 0 && completed === projectJobs.length ? "Concluído" : inProgress ? "Em andamento" : "Planejado",
-      className: projectJobs.length > 0 && completed === projectJobs.length
-        ? "text-emerald-700 dark:text-emerald-300"
-        : inProgress
-          ? "text-amber-700 dark:text-amber-300"
-          : "text-muted-foreground",
-    };
-  }
-
-  if (job) {
-    const status = job.done_at || job.status === "done" || job.status === "completed"
+    const status = projectJobs.length > 0 && completed === projectJobs.length
       ? "Concluído"
-      : job.status === "in_progress" ? "Em andamento" : "Planejado";
-    return { detail: `Job: ${job.title}`, status, className: "text-muted-foreground" };
-  }
+      : inProgress ? "Em andamento" : "Planejado";
+    return {
+      name: displayJobs.length > 0
+        ? displayJobs.map((item) => item.title).join(" · ")
+        : project?.name ?? calendar?.name ?? "Execução estratégica",
+      detail: project ? `${projectJobs.length} ${projectJobs.length === 1 ? "entrega" : "entregas"}` : linkedJob ? "Job ligado" : "Sem entrega",
+      status,
+    };
+  });
+  const hasInProgress = items.some((item) => item.status === "Em andamento");
+  const allDone = items.length > 0 && items.every((item) => item.status === "Concluído");
+  return {
+    items,
+    detail: items.length > 0 ? items.map((item) => `${item.name} · ${item.detail}`).join(" | ") : null,
+    status: allDone ? "Concluído" : hasInProgress ? "Em andamento" : items.length > 0 ? "Planejado" : "Sem execução",
+    className: allDone ? "text-emerald-700 dark:text-emerald-300" : hasInProgress ? "text-amber-700 dark:text-amber-300" : "text-muted-foreground",
+  };
+}
 
-  return { detail: null, status: "Sem execução", className: "text-muted-foreground" };
+function actionCalendarCount(
+  node: StrategicNode,
+  planningMonth: string,
+  calendars: StrategicActionCalendar[],
+  actionJobs: StrategicActionJob[],
+) {
+  return strategicActionJobsForMonth(node, planningMonth, actionJobs).length || calendars.filter((item) => item.strategic_node_id === node.id).length;
 }
 
 export function StrategicMapWorkspace({ clientId, onClientChange }: WorkspaceProps) {
@@ -158,23 +175,36 @@ export function StrategicMapWorkspace({ clientId, onClientChange }: WorkspacePro
     queryFn: () => fetchProjects({ clientId: clientId! }),
     enabled: !!clientId,
   });
+  const projectIds = useMemo(
+    () => (projectsQuery.data ?? []).map((project) => project.id),
+    [projectsQuery.data],
+  );
   const jobsQuery = useQuery({
-    queryKey: ["strategic-jobs", clientId],
+    queryKey: ["strategic-jobs", clientId, projectIds],
     queryFn: async () => {
-      const { data, error } = await supabase
-        .from("jobs")
-        .select("id, title, status, done_at, project_id, client_id")
-        .eq("client_id", clientId!);
-      if (error) throw error;
-      return data ?? [];
+      const select = "id, title, status, done_at, project_id, client_id";
+      const [{ data: clientJobs, error: clientJobsError }, projectJobsResult] = await Promise.all([
+        supabase.from("jobs").select(select).eq("client_id", clientId!),
+        projectIds.length
+          ? supabase.from("jobs").select(select).in("project_id", projectIds)
+          : Promise.resolve({ data: [], error: null }),
+      ]);
+      if (clientJobsError) throw clientJobsError;
+      if (projectJobsResult.error) throw projectJobsResult.error;
+
+      return Array.from(
+        new Map(
+          [...(clientJobs ?? []), ...(projectJobsResult.data ?? [])].map((job) => [job.id, job]),
+        ).values(),
+      );
     },
-    enabled: !!clientId,
+    enabled: !!clientId && projectsQuery.isSuccess,
   });
 
   const createPlanMutation = useMutation({
     mutationFn: () => createStrategicPlan({ client_id: clientId!, title: "Plano estratégico", main_goal: "" }),
     onSuccess: (plan) => {
-      queryClient.setQueryData(strategicMapQueryKey(clientId!), { plan, nodes: [], edges: [], actionJobs: [] });
+      queryClient.setQueryData(strategicMapQueryKey(clientId!), { plan, nodes: [], edges: [], calendars: [], actionJobs: [] });
       toast.success("Plano estratégico iniciado");
     },
     onError: (error) => toast.error(error instanceof Error ? error.message : "Não foi possível iniciar o plano"),
@@ -182,6 +212,7 @@ export function StrategicMapWorkspace({ clientId, onClientChange }: WorkspacePro
 
   const map = mapQuery.data;
   const nodes = map?.nodes ?? [];
+  const calendars = map?.calendars ?? [];
   const actionJobs = map?.actionJobs ?? [];
   const actions = nodes.filter((node) => node.type === "action");
   const scheduledActions = actions.filter((node) => planningMonths(node).length > 0);
@@ -294,7 +325,7 @@ export function StrategicMapWorkspace({ clientId, onClientChange }: WorkspacePro
             <div className="space-y-3">
               {scheduledActions.length ? scheduledActions.map((node) => <div key={node.id} className="grid grid-cols-[260px_repeat(12,minmax(100px,1fr))] gap-x-2 rounded-xl border border-border/50 bg-muted/[0.12] p-2">
                 <div className="flex min-w-0 flex-col justify-center px-2"><span className="mb-1 flex items-center gap-1.5 text-[8px] font-mono-kasa uppercase tracking-[0.14em] text-teal-700 dark:text-teal-300"><span className="size-1.5 rounded-full bg-teal-500" /> Movimento estratégico</span><p className="break-words text-[13px] font-semibold leading-snug text-foreground">{node.title}</p><p className="mt-1 text-[9px] text-muted-foreground">{formatPlanningRange(node)}</p></div>
-                {Array.from({ length: 12 }, (_, index) => { const planningMonth = `${year}-${String(index + 1).padStart(2, "0")}`; const inRange = planningMonths(node).includes(planningMonth); const execution = actionExecution(node, planningMonth, (jobsQuery.data ?? []) as StrategicJob[], (projectsQuery.data ?? []) as Array<{ id: string; name: string }>, actionJobs); const isFocused = monthlyFocus?.nodeId === node.id && monthlyFocus.planningMonth === planningMonth; return <div key={planningMonth} className={cn("relative flex min-h-[92px] items-center justify-center border-l border-border/35 px-1", inRange && "bg-teal-500/[0.035]")}><span className={cn("absolute inset-y-1 left-0 w-px", inRange ? "bg-teal-500/45" : "bg-border/25")} />{inRange ? <button type="button" onClick={() => focusMonthlyAction(node.id, planningMonth)} className={cn("group relative z-[1] flex w-full flex-col items-center gap-1 rounded-lg px-1 py-2 text-center transition-colors hover:bg-teal-500/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary", isFocused && "bg-primary/10 ring-2 ring-primary/40")}><span className={cn("flex size-7 items-center justify-center rounded-full border-2 bg-background text-[9px] font-bold", execution.detail ? execution.status === "Concluído" ? "border-emerald-500 text-emerald-600" : execution.status === "Em andamento" ? "border-amber-500 text-amber-600" : "border-teal-500 text-teal-600" : "border-dashed border-muted-foreground/40 text-muted-foreground/50")}>{execution.detail ? <Check className="size-3" /> : <span>·</span>}</span><span className="max-w-[92px] break-words text-[9px] leading-tight text-muted-foreground group-hover:text-foreground">{execution.detail ? execution.detail.replace(/^Job: /, "") : "Adicionar job"}</span></button> : <span className="size-1 rounded-full bg-border/50" />}</div>; })}
+                {Array.from({ length: 12 }, (_, index) => { const planningMonth = `${year}-${String(index + 1).padStart(2, "0")}`; const inRange = planningMonths(node).includes(planningMonth); const execution = actionExecution(node, planningMonth, (jobsQuery.data ?? []) as StrategicJob[], (projectsQuery.data ?? []) as Array<{ id: string; name: string }>, calendars, actionJobs); const isFocused = monthlyFocus?.nodeId === node.id && monthlyFocus.planningMonth === planningMonth; return <div key={planningMonth} className={cn("relative flex min-h-[92px] items-center justify-center border-l border-border/35 px-1", inRange && "bg-teal-500/[0.035]")}><span className={cn("absolute inset-y-1 left-0 w-px", inRange ? "bg-teal-500/45" : "bg-border/25")} />{inRange ? <button type="button" onClick={() => focusMonthlyAction(node.id, planningMonth)} className={cn("group relative z-[1] flex w-full flex-col items-center gap-1 rounded-lg px-1 py-2 text-center transition-colors hover:bg-teal-500/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary", isFocused && "bg-primary/10 ring-2 ring-primary/40")}><span className={cn("flex size-7 items-center justify-center rounded-full border-2 bg-background text-[9px] font-bold", execution.detail ? execution.status === "Concluído" ? "border-emerald-500 text-emerald-600" : execution.status === "Em andamento" ? "border-amber-500 text-amber-600" : "border-teal-500 text-teal-600" : "border-dashed border-muted-foreground/40 text-muted-foreground/50")}>{execution.detail ? <Check className="size-3" /> : <span>·</span>}</span><span className="max-w-[92px] break-words text-[9px] leading-tight text-muted-foreground group-hover:text-foreground">{execution.detail ? `${execution.items.slice(0, 2).map((item) => item.name).join(" · ")}${execution.items.length > 2 ? ` + ${execution.items.length - 2} outros jobs` : ""}` : actionCalendarCount(node, planningMonth, calendars, actionJobs) ? "Adicionar execução" : "Adicionar job"}</span></button> : <span className="size-1 rounded-full bg-border/50" />}</div>; })}
               </div>) : <div className="rounded-xl border border-dashed border-border/60 px-4 py-8 text-center text-xs text-muted-foreground">Nenhuma ação com período definido ainda. Use o mapa para criar o primeiro movimento.</div>}
             </div>
           </div>

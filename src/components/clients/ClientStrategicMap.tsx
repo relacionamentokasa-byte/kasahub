@@ -44,9 +44,11 @@ import {
   getPlanningRange,
   planningMonthPattern,
   planningMonthsInRange,
-  strategicActionJobForMonth,
+  strategicActionJobsForMonth,
+  createStrategicActionCalendar,
   ensureStrategicMonthlyCampaign,
   upsertStrategicActionJob,
+  type StrategicActionCalendar,
   type StrategicActionJob,
   type StrategicNode,
   type StrategicNodeType,
@@ -61,50 +63,31 @@ function actionExecution(
   planningMonth: string,
   jobs: Job[],
   projects: Project[],
+  calendars: StrategicActionCalendar[],
   actionJobs: StrategicActionJob[],
 ) {
-  const monthlyExecution = strategicActionJobForMonth(node, planningMonth, actionJobs);
-  const project = monthlyExecution?.project_id
-    ? projects.find((item) => item.id === monthlyExecution.project_id)
-    : null;
-  const projectJobs = project
-    ? jobs.filter((job) => job.project_id === project.id)
-    : [];
-  const job = monthlyExecution?.job_id
-    ? jobs.find((item) => item.id === monthlyExecution.job_id)
-    : null;
-
-  if (project) {
-    const completed = projectJobs.filter(
-      (item) => item.done_at || item.status === "done" || item.status === "completed",
-    ).length;
+  return strategicActionJobsForMonth(node, planningMonth, actionJobs).map((execution) => {
+    const linkedJob = execution.job_id ? jobs.find((item) => item.id === execution.job_id) : null;
+    const projectId = execution.project_id ?? linkedJob?.project_id ?? null;
+    const project = projectId ? projects.find((item) => item.id === projectId) : null;
+    const calendar = execution.calendar_id ? calendars.find((item) => item.id === execution.calendar_id) : null;
+    const projectJobs = project ? jobs.filter((job) => job.project_id === project.id) : [];
+    const displayJobs = projectJobs.length > 0 ? projectJobs : linkedJob ? [linkedJob] : [];
+    const completed = projectJobs.filter((item) => item.done_at || item.status === "done" || item.status === "completed").length;
     const inProgress = projectJobs.filter((item) => item.status === "in_progress").length;
-    const status = projectJobs.length > 0 && completed === projectJobs.length
-      ? "Concluído"
-      : inProgress > 0
-        ? "Em andamento"
-        : "Planejado";
+    const status = projectJobs.length > 0 && completed === projectJobs.length ? "Concluído" : inProgress > 0 ? "Em andamento" : "Planejado";
     return {
-      detail: `${project.name} · ${projectJobs.length} ${projectJobs.length === 1 ? "entrega" : "entregas"}`,
+      execution,
+      project,
+      calendar,
+      projectJobs,
+      selectedJobId: execution.job_id ?? "",
       status,
-      className: status === "Concluído"
-        ? "text-emerald-700 dark:text-emerald-300"
-        : status === "Em andamento"
-          ? "text-amber-700 dark:text-amber-300"
-          : "text-muted-foreground",
+      label: displayJobs.length > 0
+        ? displayJobs.map((item) => item.title).join(" · ")
+        : project?.name ?? calendar?.name ?? "Execução estratégica",
     };
-  }
-
-  if (job) {
-    const status = job.done_at || job.status === "done" || job.status === "completed"
-      ? "Concluído"
-      : job.status === "in_progress"
-        ? "Em andamento"
-        : "Planejado";
-    return { detail: `Job: ${job.title}`, status, className: "text-muted-foreground" };
-  }
-
-  return { detail: null, status: "Sem execução", className: "text-muted-foreground" };
+  });
 }
 
 const nodeTypes: Array<{ value: StrategicNodeType; label: string; accent: string; icon: typeof Target }> = [
@@ -355,8 +338,10 @@ export function ClientStrategicMap({
   const [removingEdgeId, setRemovingEdgeId] = useState<string | null>(null);
   const [transformingId, setTransformingId] = useState<string | null>(null);
   const [jobDialogActionId, setJobDialogActionId] = useState<string | null>(null);
+  const [jobDialogCalendarId, setJobDialogCalendarId] = useState<string | null>(null);
   const [jobDialogProjectId, setJobDialogProjectId] = useState<string | null>(null);
   const [jobDialogPlanningMonth, setJobDialogPlanningMonth] = useState<string | null>(null);
+  const [newCalendarName, setNewCalendarName] = useState<Record<string, string>>({});
   const [focusedMonthlyFocus, setFocusedMonthlyFocus] = useState<{ nodeId: string; planningMonth: string } | null>(null);
   const [positionOverrides, setPositionOverrides] = useState<Record<string, { x: number; y: number }>>({});
   const [planningYearOverride, setPlanningYearOverride] = useState<number | null>(null);
@@ -387,6 +372,7 @@ export function ClientStrategicMap({
 
   const nodes = mapQuery.data?.nodes ?? [];
   const edges = mapQuery.data?.edges ?? [];
+  const calendars = mapQuery.data?.calendars ?? [];
   const actionJobs = mapQuery.data?.actionJobs ?? [];
   const directionIds = useMemo(
     () => new Set(nodes.filter((node) => node.type === "direction").map((node) => node.id)),
@@ -510,7 +496,7 @@ export function ClientStrategicMap({
   const plan = mapQuery.data?.plan;
   const selectedJobDialogAction = actionNodes.find((node) => node.id === jobDialogActionId) ?? null;
   const selectedJobDialogMonthlyLink = selectedJobDialogAction && jobDialogPlanningMonth
-    ? strategicActionJobForMonth(selectedJobDialogAction, jobDialogPlanningMonth, actionJobs)
+    ? strategicActionJobsForMonth(selectedJobDialogAction, jobDialogPlanningMonth, actionJobs).find((item) => item.calendar_id === jobDialogCalendarId) ?? null
     : null;
   const selectedJobDialogProjectId = jobDialogPlanningMonth
     ? selectedJobDialogMonthlyLink?.project_id ?? jobDialogProjectId
@@ -947,13 +933,14 @@ export function ClientStrategicMap({
   const saveMonthlyExecution = async (
     node: StrategicNode,
     planningMonth: string,
-    input: { jobId?: string | null; projectId?: string | null },
+    input: { calendarId: string; jobId?: string | null; projectId?: string | null },
   ) => {
     const previousActionJobs = actionJobs;
     const optimisticJob: StrategicActionJob = {
-      id: `optimistic-${node.id}-${planningMonth}`,
+      id: `optimistic-${node.id}-${input.calendarId}-${planningMonth}`,
       strategic_node_id: node.id,
       planning_month: planningMonth,
+      calendar_id: input.calendarId,
       job_id: input.jobId ?? null,
       project_id: input.projectId ?? null,
       created_at: new Date().toISOString(),
@@ -966,7 +953,9 @@ export function ClientStrategicMap({
             ...current,
             actionJobs: [
               ...current.actionJobs.filter(
-                (item) => !(item.strategic_node_id === node.id && item.planning_month === planningMonth),
+                (item) =>
+                  item.calendar_id !== input.calendarId ||
+                  item.planning_month !== planningMonth,
               ),
               optimisticJob,
             ],
@@ -978,6 +967,7 @@ export function ClientStrategicMap({
       await upsertStrategicActionJob({
         strategic_node_id: node.id,
         planning_month: planningMonth,
+        calendar_id: input.calendarId,
         job_id: input.jobId ?? null,
         project_id: input.projectId ?? null,
       });
@@ -991,10 +981,34 @@ export function ClientStrategicMap({
     }
   };
 
-  const openDeliveryDialog = (node: StrategicNode, projectId?: string | null, planningMonth?: string) => {
+  const openDeliveryDialog = (node: StrategicNode, projectId?: string | null, planningMonth?: string, calendarId?: string | null) => {
     setJobDialogActionId(node.id);
+    setJobDialogCalendarId(calendarId ?? null);
     setJobDialogProjectId(projectId ?? null);
     setJobDialogPlanningMonth(planningMonth ?? null);
+  };
+
+  const createCalendarAndCampaign = async (node: StrategicNode, planningMonth: string, openDelivery = false) => {
+    const calendarNameKey = `${node.id}:${planningMonth}`;
+    const name = (newCalendarName[calendarNameKey] ?? "").trim();
+    if (!name) {
+      toast.error("Informe o nome do calendário.");
+      return;
+    }
+    try {
+      const calendar = await createStrategicActionCalendar({ strategic_node_id: node.id, name, sort_order: calendars.filter((item) => item.strategic_node_id === node.id).length });
+      const campaign = await ensureStrategicMonthlyCampaign({ strategic_node_id: node.id, planning_month: planningMonth, calendar_id: calendar.id, name: `${name} — ${formatPlanningMonth(planningMonth)}` });
+      setNewCalendarName((current) => {
+        const next = { ...current };
+        delete next[calendarNameKey];
+        return next;
+      });
+      await refreshMonthlyQueries();
+      if (openDelivery) openDeliveryDialog(node, campaign.project_id, planningMonth, calendar.id);
+      toast.success(`Calendário "${name}" pronto`);
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "Não foi possível criar o calendário");
+    }
   };
 
   const refreshMonthlyQueries = async () => {
@@ -1007,12 +1021,18 @@ export function ClientStrategicMap({
     ]);
   };
 
-  const createMonthlyCampaign = async (node: StrategicNode, planningMonth: string) => {
+  const createMonthlyCampaign = async (
+    node: StrategicNode,
+    planningMonth: string,
+    calendarId: string,
+  ) => {
+    const calendar = calendars.find((item) => item.id === calendarId);
     try {
       const campaign = await ensureStrategicMonthlyCampaign({
         strategic_node_id: node.id,
         planning_month: planningMonth,
-        name: `Calendário Editorial — ${formatPlanningMonth(planningMonth)}`,
+        calendar_id: calendarId,
+        name: `${calendar?.name ?? "Calendário editorial"} — ${formatPlanningMonth(planningMonth)}`,
       });
       await refreshMonthlyQueries();
       toast.success(`Campanha "${campaign.project_name}" pronta. Agora adicione as entregas.`);
@@ -1022,15 +1042,21 @@ export function ClientStrategicMap({
     }
   };
 
-  const createMonthlyCampaignAndOpenDelivery = async (node: StrategicNode, planningMonth: string) => {
+  const createMonthlyCampaignAndOpenDelivery = async (
+    node: StrategicNode,
+    planningMonth: string,
+    calendarId: string,
+  ) => {
+    const calendar = calendars.find((item) => item.id === calendarId);
     try {
       const campaign = await ensureStrategicMonthlyCampaign({
         strategic_node_id: node.id,
         planning_month: planningMonth,
-        name: `Calendário Editorial — ${formatPlanningMonth(planningMonth)}`,
+        calendar_id: calendarId,
+        name: `${calendar?.name ?? "Calendário editorial"} — ${formatPlanningMonth(planningMonth)}`,
       });
       await refreshMonthlyQueries();
-      openDeliveryDialog(node, campaign.project_id, planningMonth);
+      openDeliveryDialog(node, campaign.project_id, planningMonth, calendarId);
     } catch (error) {
       await refresh();
       toast.error(error instanceof Error ? error.message : "Não foi possível preparar a campanha");
@@ -1501,7 +1527,7 @@ export function ClientStrategicMap({
                 <Button size="sm" onClick={() => void saveSelected()} disabled={savingId === selected.id}><Save className="mr-1.5 size-3.5" /> Salvar alterações</Button>
                 {selected.type === "direction" && <div className="rounded-md border border-orange-600/30 bg-orange-500/10 p-3"><p className="text-[10px] font-mono-kasa uppercase tracking-wider text-orange-700 dark:text-orange-300">Escolha estratégica</p><p className="mt-1 text-xs font-medium">Esta não é a meta final.</p><p className="mt-1 text-[11px] leading-relaxed text-muted-foreground">É o caminho que vamos escolher para orientar várias ações.</p><Button size="sm" className="mt-3 w-full" onClick={() => void transformDirectionIntoAction()} disabled={transformingId === selected.id}><ArrowRight className="mr-1.5 size-3.5" /> {transformingId === selected.id ? "Criando trabalho…" : "Criar trabalho a partir desta escolha"}</Button></div>}
                 {selected.type !== "action" && <div className="rounded-md border border-border/60 bg-muted/20 p-3"><p className="text-xs font-medium">O papel deste elemento</p><p className="mt-1 text-[11px] leading-relaxed text-muted-foreground">{selected.type === "objective" ? "Objetivo é o destino: descreve o resultado observável que queremos alcançar." : selected.type === "direction" ? "Direção é a escolha estratégica que define como vamos buscar o objetivo." : "Este elemento ajuda a entender o contexto antes de virar uma ação planejada."}</p></div>}
-                {selected.type === "action" && <div className="space-y-3 border-t border-border/60 pt-3"><div><p className="mb-1 text-[10px] font-mono-kasa uppercase tracking-wider text-muted-foreground">Planejamento e execução</p><p className="text-[11px] leading-relaxed text-muted-foreground">A ação sai do raciocínio, entra no grid e pode virar projeto ou job.</p></div><div className="space-y-2"><div><label className="text-[10px] font-medium text-muted-foreground">Período do planejamento</label><p className="mt-1 text-[10px] text-muted-foreground">A mesma ação aparece em todos os meses entre o início e o fim.</p></div><div className="grid grid-cols-2 gap-2"><label className="space-y-1"><span className="text-[9px] text-muted-foreground">Início</span><Input type="month" value={planningRangeFor(selected).start} onChange={(event) => updateDraftPlanningRange("start", event.target.value)} /></label><label className="space-y-1"><span className="text-[9px] text-muted-foreground">Fim</span><Input type="month" value={planningRangeFor(selected).end} min={planningRangeFor(selected).start || undefined} onChange={(event) => updateDraftPlanningRange("end", event.target.value)} /></label></div><div className="flex flex-wrap gap-2"><Button size="sm" onClick={saveDraftPlanningRange}>Salvar período</Button>{(getPlanningMonths(selected).length > 0 || planningRangeFor(selected).start) && <Button size="sm" variant="ghost" onClick={clearDraftPlanningRange}>Limpar período</Button>}</div></div><div className="space-y-1.5"><label className="text-[10px] font-medium text-muted-foreground">Projeto</label><select className="h-9 w-full rounded-md border border-input bg-background px-2 text-xs" value={selected.linked_project_id ?? ""} onChange={(event) => void linkAction(selected, { linked_project_id: event.target.value || null, linked_job_id: event.target.value === selected.linked_project_id ? selected.linked_job_id : null })}><option value="">Sem projeto</option>{projects.map((project) => <option key={project.id} value={project.id}>{project.name}</option>)}</select></div>{getPlanningMonths(selected).length === 0 && <div className="space-y-1.5"><label className="text-[10px] font-medium text-muted-foreground">Job legado</label><select className="h-9 w-full rounded-md border border-input bg-background px-2 text-xs" value={selected.linked_job_id ?? ""} onChange={(event) => { const job = jobs.find((item) => item.id === event.target.value); void linkAction(selected, { linked_job_id: event.target.value || null, linked_project_id: job?.project_id ?? selected.linked_project_id ?? null }); }}><option value="">Sem job</option>{jobsForProject(selected.linked_project_id).map((job) => <option key={job.id} value={job.id}>{job.title}</option>)}</select></div>} {getPlanningMonths(selected).length > 0 && <p className="text-[10px] text-muted-foreground">Para ações com período, escolha o job dentro de cada mês na seção acima.</p>}<div className="flex flex-wrap gap-2">{selectedJob && <Button size="sm" variant="outline" onClick={() => navigate({ to: "/jobs", search: { openJobId: selectedJob.id } as any })}><ExternalLink className="mr-1.5 size-3.5" /> Abrir job legado</Button>}{getPlanningMonths(selected).length === 0 && <Button size="sm" variant="outline" onClick={() => openDeliveryDialog(selected, selected.linked_project_id)} disabled={!stagesQuery.data?.length}><Plus className="mr-1.5 size-3.5" /> Adicionar entrega</Button>}</div>{getPlanningMonths(selected).length > 0 && <div className="space-y-2 rounded-md border border-teal-500/25 bg-teal-500/5 p-3"><div><p className="text-[10px] font-mono-kasa uppercase tracking-wider text-teal-700 dark:text-teal-300">Jobs por mês</p><p className="mt-1 text-[10px] leading-relaxed text-muted-foreground">A ação continua recorrente. Cada job abaixo pertence somente ao mês escolhido.</p></div><div className="space-y-2">{getPlanningMonths(selected).map((planningMonth) => { const monthlyLink = strategicActionJobForMonth(selected, planningMonth, actionJobs); const monthlyProject = monthlyLink?.project_id ? projects.find((project) => project.id === monthlyLink.project_id) : null; const monthlyJobs = monthlyProject ? jobsForProject(monthlyProject.id) : []; const selectedJobId = monthlyLink?.job_id ?? ""; return <div id={`strategic-month-${selected.id}-${planningMonth}`} key={planningMonth} className={cn("space-y-2 rounded-md p-1", focusedMonthlyFocus?.nodeId === selected.id && focusedMonthlyFocus.planningMonth === planningMonth && "bg-primary/10 ring-1 ring-primary/40")}><label className="text-[9px] font-medium text-muted-foreground">{formatPlanningMonth(planningMonth)}</label>{monthlyProject ? <><div className="rounded-md border border-border/60 bg-background px-2 py-2"><p className="text-[10px] font-medium">{monthlyProject.name}</p><p className="text-[9px] text-muted-foreground">{monthlyJobs.length} {monthlyJobs.length === 1 ? "entrega" : "entregas"}</p><div className="flex flex-wrap items-center gap-2"><Button type="button" size="sm" variant="link" className="h-auto px-0 text-[10px]" onClick={() => navigate({ to: "/projetos/$projectId", params: { projectId: monthlyProject.id } })}>Abrir campanha</Button><Button type="button" size="sm" variant="link" className="h-auto px-0 text-[10px]" onClick={() => openDeliveryDialog(selected, monthlyProject.id, planningMonth)}>Adicionar entrega</Button></div></div><select className="h-8 w-full rounded-md border border-input bg-background px-2 text-[10px]" value={selectedJobId} onChange={(event) => void saveMonthlyExecution(selected, planningMonth, { jobId: event.target.value || null, projectId: monthlyProject.id })}><option value="">Sem job único</option>{monthlyJobs.map((job) => <option key={job.id} value={job.id}>{job.title}</option>)}</select></> : <div className="space-y-1.5"><Button type="button" size="sm" variant="outline" className="w-full text-[10px]" onClick={() => void createMonthlyCampaignAndOpenDelivery(selected, planningMonth)}>Criar campanha e adicionar entrega</Button><Button type="button" size="sm" variant="ghost" className="w-full text-[10px]" onClick={() => void createMonthlyCampaign(selected, planningMonth)}>Criar campanha/calendário</Button></div>}</div>; })}</div></div>}</div>}
+                {selected.type === "action" && <div className="space-y-3 border-t border-border/60 pt-3"><div><p className="mb-1 text-[10px] font-mono-kasa uppercase tracking-wider text-muted-foreground">Planejamento e execução</p><p className="text-[11px] leading-relaxed text-muted-foreground">A ação sai do raciocínio, entra no grid e pode virar projeto ou job.</p></div><div className="space-y-2"><div><label className="text-[10px] font-medium text-muted-foreground">Período do planejamento</label><p className="mt-1 text-[10px] text-muted-foreground">A mesma ação aparece em todos os meses entre o início e o fim.</p></div><div className="grid grid-cols-2 gap-2"><label className="space-y-1"><span className="text-[9px] text-muted-foreground">Início</span><Input type="month" value={planningRangeFor(selected).start} onChange={(event) => updateDraftPlanningRange("start", event.target.value)} /></label><label className="space-y-1"><span className="text-[9px] text-muted-foreground">Fim</span><Input type="month" value={planningRangeFor(selected).end} min={planningRangeFor(selected).start || undefined} onChange={(event) => updateDraftPlanningRange("end", event.target.value)} /></label></div><div className="flex flex-wrap gap-2"><Button size="sm" onClick={saveDraftPlanningRange}>Salvar período</Button>{(getPlanningMonths(selected).length > 0 || planningRangeFor(selected).start) && <Button size="sm" variant="ghost" onClick={clearDraftPlanningRange}>Limpar período</Button>}</div></div><div className="space-y-1.5"><label className="text-[10px] font-medium text-muted-foreground">Projeto</label><select className="h-9 w-full rounded-md border border-input bg-background px-2 text-xs" value={selected.linked_project_id ?? ""} onChange={(event) => void linkAction(selected, { linked_project_id: event.target.value || null, linked_job_id: event.target.value === selected.linked_project_id ? selected.linked_job_id : null })}><option value="">Sem projeto</option>{projects.map((project) => <option key={project.id} value={project.id}>{project.name}</option>)}</select></div>{getPlanningMonths(selected).length === 0 && <div className="space-y-1.5"><label className="text-[10px] font-medium text-muted-foreground">Job legado</label><select className="h-9 w-full rounded-md border border-input bg-background px-2 text-xs" value={selected.linked_job_id ?? ""} onChange={(event) => { const job = jobs.find((item) => item.id === event.target.value); void linkAction(selected, { linked_job_id: event.target.value || null, linked_project_id: job?.project_id ?? selected.linked_project_id ?? null }); }}><option value="">Sem job</option>{jobsForProject(selected.linked_project_id).map((job) => <option key={job.id} value={job.id}>{job.title}</option>)}</select></div>} {getPlanningMonths(selected).length > 0 && <p className="text-[10px] text-muted-foreground">Para ações com período, escolha o job dentro de cada mês na seção acima.</p>}<div className="flex flex-wrap gap-2">{selectedJob && <Button size="sm" variant="outline" onClick={() => navigate({ to: "/jobs", search: { openJobId: selectedJob.id } as any })}><ExternalLink className="mr-1.5 size-3.5" /> Abrir job legado</Button>}{getPlanningMonths(selected).length === 0 && <Button size="sm" variant="outline" onClick={() => openDeliveryDialog(selected, selected.linked_project_id)} disabled={!stagesQuery.data?.length}><Plus className="mr-1.5 size-3.5" /> Adicionar entrega</Button>}</div>{getPlanningMonths(selected).length > 0 && <div className="space-y-2 rounded-md border border-teal-500/25 bg-teal-500/5 p-3"><div><p className="text-[10px] font-mono-kasa uppercase tracking-wider text-teal-700 dark:text-teal-300">Jobs por mês</p><p className="mt-1 text-[10px] leading-relaxed text-muted-foreground">A ação pode ter vários jobs no mesmo mês. Cada calendário editorial mantém sua própria campanha e entregas.</p></div><div className="space-y-2">{getPlanningMonths(selected).map((planningMonth) => { const monthlyLinks = strategicActionJobsForMonth(selected, planningMonth, actionJobs); const actionCalendars = calendars.filter((calendar) => calendar.strategic_node_id === selected.id); const rows = actionCalendars.map((calendar) => ({ calendar, execution: monthlyLinks.find((item) => item.calendar_id === calendar.id) ?? null })); const unassignedExecution = monthlyLinks.find((item) => !item.calendar_id); if (unassignedExecution && !rows.some((row) => row.execution?.id === unassignedExecution.id)) rows.unshift({ calendar: { id: `legacy-${selected.id}`, strategic_node_id: selected.id, name: "Calendário principal", sort_order: 0, created_at: "", updated_at: "" }, execution: unassignedExecution }); return <div id={`strategic-month-${selected.id}-${planningMonth}`} key={planningMonth} className={cn("space-y-2 rounded-md p-1", focusedMonthlyFocus?.nodeId === selected.id && focusedMonthlyFocus.planningMonth === planningMonth && "bg-primary/10 ring-1 ring-primary/40")}><div className="flex items-center justify-between gap-2"><label className="text-[9px] font-medium text-muted-foreground">{formatPlanningMonth(planningMonth)}</label><span className="text-[9px] text-muted-foreground">{monthlyLinks.length} {monthlyLinks.length === 1 ? "job" : "jobs"}</span></div>{rows.map(({ calendar, execution }) => { const monthlyProjectId = execution?.project_id ?? (execution?.job_id ? jobs.find((job) => job.id === execution.job_id)?.project_id : null); const monthlyProject = monthlyProjectId ? projects.find((project) => project.id === monthlyProjectId) : null; const monthlyJobs = monthlyProject ? jobsForProject(monthlyProject.id) : []; const selectedJobId = execution?.job_id ?? ""; return <div key={`${planningMonth}-${calendar.id}`} className="space-y-1.5 rounded-md border border-border/60 bg-background px-2 py-2"><div className="flex items-start justify-between gap-2"><div className="min-w-0"><p className="truncate text-[10px] font-medium">{(monthlyJobs.length > 0 ? monthlyJobs.map((job) => job.title).join(" · ") : execution?.job_id ? jobs.find((job) => job.id === execution.job_id)?.title : null) ?? monthlyProject?.name ?? calendar.name}</p>{monthlyProject ? <p className="truncate text-[9px] text-muted-foreground">{calendar.name} · {monthlyJobs.length} {monthlyJobs.length === 1 ? "entrega" : "entregas"}</p> : execution ? <p className="text-[9px] text-muted-foreground">{calendar.name} · execução sem campanha vinculada</p> : <p className="text-[9px] text-muted-foreground">Ainda sem job neste mês</p>}</div><Badge variant="outline" className="shrink-0 text-[8px]">{execution ? "Job" : "Disponível"}</Badge></div>{monthlyProject ? <><div className="flex flex-wrap items-center gap-2"><Button type="button" size="sm" variant="link" className="h-auto px-0 text-[10px]" onClick={() => navigate({ to: "/projetos/$projectId", params: { projectId: monthlyProject.id } })}>Abrir campanha</Button><Button type="button" size="sm" variant="link" className="h-auto px-0 text-[10px]" onClick={() => openDeliveryDialog(selected, monthlyProject.id, planningMonth, calendar.id)}>Adicionar entrega</Button></div><select className="h-8 w-full rounded-md border border-input bg-background px-2 text-[10px]" value={selectedJobId} onChange={(event) => void saveMonthlyExecution(selected, planningMonth, { calendarId: calendar.id, jobId: event.target.value || null, projectId: monthlyProject.id })}><option value="">Sem job principal</option>{monthlyJobs.map((job) => <option key={job.id} value={job.id}>{job.title}</option>)}</select></> : execution ? <Button type="button" size="sm" variant="outline" className="w-full text-[10px]" disabled={!stagesQuery.data?.length} onClick={() => void createMonthlyCampaignAndOpenDelivery(selected, planningMonth, calendar.id)}>Preparar campanha e adicionar entrega</Button> : <Button type="button" size="sm" variant="outline" className="w-full text-[10px]" onClick={() => void createMonthlyCampaignAndOpenDelivery(selected, planningMonth, calendar.id)}>Adicionar job neste calendário</Button>}</div>; })}<div className="rounded-md border border-dashed border-border/70 bg-background/50 p-2"><div className="flex gap-2"><Input value={newCalendarName[`${selected.id}:${planningMonth}`] ?? ""} onChange={(event) => setNewCalendarName((current) => ({ ...current, [`${selected.id}:${planningMonth}`]: event.target.value }))} placeholder="Ex.: Nutriex Marcas" className="h-8 text-[10px]" aria-label={`Nome do novo job de ${formatPlanningMonth(planningMonth)}`} /><Button type="button" size="sm" className="h-8 shrink-0 text-[10px]" onClick={() => void createCalendarAndCampaign(selected, planningMonth, true)} disabled={!(newCalendarName[`${selected.id}:${planningMonth}`] ?? "").trim()}><Plus className="mr-1 size-3" /> Adicionar job</Button></div><p className="mt-1 text-[9px] text-muted-foreground">Cria um novo calendário editorial e abre a primeira entrega sem alterar os jobs existentes.</p></div></div>; })}</div></div>}</div>}
                 {selected.type !== "action" && <div className="border-t border-border/60 pt-3"><p className="mb-2 text-[10px] font-mono-kasa uppercase tracking-wider text-muted-foreground">Execução</p>{selectedProject && <p className="text-xs">Projeto: <strong>{selectedProject.name}</strong></p>}{selectedJob && <p className="text-xs">Job: <strong>{selectedJob.title}</strong></p>}{!selectedProject && !selectedJob && <p className="text-xs text-muted-foreground">Ainda não ligado a projeto ou job.</p>}</div>}
                 {selectedContextNodes.length > 0 && (
                   <div className="border-t border-border/60 pt-3">
@@ -1557,12 +1583,18 @@ export function ClientStrategicMap({
       {showPlanningGrid && (
         <section className="rounded-lg border border-border/60 bg-card p-4">
           <div className="mb-3 flex flex-wrap items-start justify-between gap-3"><div><div className="flex flex-wrap items-center gap-2"><h3 className="font-display text-sm font-semibold">Grid estratégico anual</h3><select aria-label="Ano do planejamento" className="h-7 rounded-md border border-input bg-background px-2 text-[10px] font-mono-kasa" value={planningYear} onChange={(event) => setPlanningYearOverride(Number(event.target.value))}>{planningYears.map((year) => <option key={year} value={year}>{year}</option>)}</select></div><p className="mt-1 max-w-2xl text-xs text-muted-foreground">Aqui o planejamento acontece. Crie ações no mês certo ou organize as que ainda estão sem período; projetos e jobs são a execução real.</p></div><span className="text-[10px] font-mono-kasa text-muted-foreground">{actionNodes.length} {actionNodes.length === 1 ? "ação" : "ações"}</span></div>
-          <div className="overflow-x-auto pb-3"><div className="min-w-[2400px]"><div className="mb-3 grid grid-cols-12 gap-3">{["1º trimestre", "2º trimestre", "3º trimestre", "4º trimestre"].map((quarter) => <div key={quarter} className="col-span-3 flex items-center gap-2 px-1 text-[9px] font-mono-kasa uppercase tracking-[0.18em] text-muted-foreground"><span className="h-px flex-1 bg-border/70" /><span>{quarter}</span><span className="h-px flex-1 bg-border/70" /></div>)}</div><div className="grid grid-cols-[repeat(12,minmax(180px,1fr))] gap-3">{actionsByMonth.map((monthActions, monthIndex) => { const month = String(monthIndex + 1).padStart(2, "0"); const isCurrentMonth = currentMonth === monthIndex + 1; return <div key={planningMonths[monthIndex]} className={cn("min-h-[190px] rounded-2xl border p-3 transition-colors", isCurrentMonth ? "border-primary/45 bg-primary/[0.04] shadow-sm" : monthIndex % 2 === 0 ? "border-border/70 bg-muted/[0.16]" : "border-border/45 bg-background/70")}><div className="mb-3 flex items-start justify-between gap-2 border-b border-border/50 pb-2.5"><div><p className={cn("text-[9px] font-mono-kasa uppercase tracking-[0.18em]", isCurrentMonth ? "text-primary" : "text-muted-foreground")}>{planningMonths[monthIndex]}</p><p className="mt-0.5 text-[10px] text-muted-foreground/70">{String(monthIndex + 1).padStart(2, "0")} · {monthActions.length} {monthActions.length === 1 ? "ação" : "ações"}</p></div><Button type="button" variant="ghost" size="icon" className="size-7 rounded-full text-muted-foreground hover:bg-primary/10 hover:text-primary" aria-label={`Adicionar ação em ${planningMonths[monthIndex]}`} title="Adicionar ação neste mês" onClick={() => void addActionForMonth(month)}><Plus className="size-3.5" /></Button></div><div className="space-y-2.5">{monthActions.map((node) => { const planningMonth = `${planningYear}-${month}`; const execution = actionExecution(node, planningMonth, jobs, projects, actionJobs); return <button key={node.id} type="button" onClick={() => { selectNode(node); setDrawerOpen(true); }} className="group relative w-full overflow-hidden rounded-xl border border-teal-500/25 bg-card p-3 text-left shadow-sm transition-all hover:-translate-y-0.5 hover:border-teal-500/60 hover:shadow-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"><span className="absolute inset-y-0 left-0 w-1 bg-teal-500" /><div className="pl-1.5"><div className="mb-2 flex items-center justify-between gap-2"><span className="text-[8px] font-mono-kasa font-semibold uppercase tracking-[0.16em] text-teal-700 dark:text-teal-300">Ação</span><ArrowRight className="size-3 text-muted-foreground/50 transition-transform group-hover:translate-x-0.5" /></div><p className="whitespace-normal break-words text-[13px] font-semibold leading-snug text-foreground">{node.title}</p><div className="mt-3 rounded-lg bg-muted/60 px-2 py-1.5"><p className="text-[8px] font-mono-kasa uppercase tracking-wider text-muted-foreground">Execução do mês</p>{execution.detail ? <p className="mt-0.5 break-words text-[10px] font-medium text-foreground/85">{execution.detail}</p> : <p className="mt-0.5 text-[10px] font-medium text-primary">+ Adicionar job</p>}</div><span className={cn("mt-2 inline-flex rounded-full border px-2 py-0.5 text-[8px] font-medium", execution.status === "Concluído" ? "border-emerald-500/30 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300" : execution.status === "Em andamento" ? "border-amber-500/30 bg-amber-500/10 text-amber-700 dark:text-amber-300" : "border-border/70 bg-muted text-muted-foreground")}>{execution.status}</span></div></button>; })}{monthActions.length === 0 && <div className="flex min-h-[88px] flex-col items-center justify-center rounded-xl border border-dashed border-border/60 px-2 text-center"><CalendarDays className="mb-1 size-4 text-muted-foreground/35" /><p className="text-[9px] text-muted-foreground/60">Nenhuma ação planejada</p></div>}</div></div>; })}</div></div></div>
+          <div className="overflow-x-auto pb-3"><div className="min-w-[2400px]"><div className="mb-3 grid grid-cols-12 gap-3">{["1º trimestre", "2º trimestre", "3º trimestre", "4º trimestre"].map((quarter) => <div key={quarter} className="col-span-3 flex items-center gap-2 px-1 text-[9px] font-mono-kasa uppercase tracking-[0.18em] text-muted-foreground"><span className="h-px flex-1 bg-border/70" /><span>{quarter}</span><span className="h-px flex-1 bg-border/70" /></div>)}</div><div className="grid grid-cols-[repeat(12,minmax(180px,1fr))] gap-3">{actionsByMonth.map((monthActions, monthIndex) => { const month = String(monthIndex + 1).padStart(2, "0"); const isCurrentMonth = currentMonth === monthIndex + 1; return <div key={planningMonths[monthIndex]} className={cn("min-h-[190px] rounded-2xl border p-3 transition-colors", isCurrentMonth ? "border-primary/45 bg-primary/[0.04] shadow-sm" : monthIndex % 2 === 0 ? "border-border/70 bg-muted/[0.16]" : "border-border/45 bg-background/70")}><div className="mb-3 flex items-start justify-between gap-2 border-b border-border/50 pb-2.5"><div><p className={cn("text-[9px] font-mono-kasa uppercase tracking-[0.18em]", isCurrentMonth ? "text-primary" : "text-muted-foreground")}>{planningMonths[monthIndex]}</p><p className="mt-0.5 text-[10px] text-muted-foreground/70">{String(monthIndex + 1).padStart(2, "0")} · {monthActions.length} {monthActions.length === 1 ? "ação" : "ações"}</p></div><Button type="button" variant="ghost" size="icon" className="size-7 rounded-full text-muted-foreground hover:bg-primary/10 hover:text-primary" aria-label={`Adicionar ação em ${planningMonths[monthIndex]}`} title="Adicionar ação neste mês" onClick={() => void addActionForMonth(month)}><Plus className="size-3.5" /></Button></div><div className="space-y-2.5">{monthActions.map((node) => { const planningMonth = `${planningYear}-${month}`; const execution = actionExecution(node, planningMonth, jobs, projects, calendars, actionJobs); return <button key={node.id} type="button" onClick={() => { selectNode(node); setDrawerOpen(true); }} className="group relative w-full overflow-hidden rounded-xl border border-teal-500/25 bg-card p-3 text-left shadow-sm transition-all hover:-translate-y-0.5 hover:border-teal-500/60 hover:shadow-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"><span className="absolute inset-y-0 left-0 w-1 bg-teal-500" /><div className="pl-1.5"><div className="mb-2 flex items-center justify-between gap-2"><span className="text-[8px] font-mono-kasa font-semibold uppercase tracking-[0.16em] text-teal-700 dark:text-teal-300">Ação</span><ArrowRight className="size-3 text-muted-foreground/50 transition-transform group-hover:translate-x-0.5" /></div><p className="whitespace-normal break-words text-[13px] font-semibold leading-snug text-foreground">{node.title}</p><div className="mt-3 rounded-lg bg-muted/60 px-2 py-1.5"><p className="text-[8px] font-mono-kasa uppercase tracking-wider text-muted-foreground">Execução do mês</p>{execution.length > 0 ? <div className="mt-1 space-y-0.5">{execution.slice(0, 3).map((item) => <p key={item.execution.id} className="break-words text-[10px] font-medium text-foreground/85">{item.label} · {item.projectJobs.length} {item.projectJobs.length === 1 ? "entrega" : "entregas"}</p>)}{execution.length > 3 && <p className="text-[9px] text-muted-foreground">+ {execution.length - 3} outros jobs</p>}</div> : <p className="mt-0.5 text-[10px] font-medium text-primary">+ Adicionar job</p>}</div><span className={cn("mt-2 inline-flex rounded-full border px-2 py-0.5 text-[8px] font-medium", execution.length > 0 && execution.every((item) => item.status === "Concluído") ? "border-emerald-500/30 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300" : execution.some((item) => item.status === "Em andamento") ? "border-amber-500/30 bg-amber-500/10 text-amber-700 dark:text-amber-300" : "border-border/70 bg-muted text-muted-foreground")}>{execution.length > 0 && execution.every((item) => item.status === "Concluído") ? "Concluído" : execution.some((item) => item.status === "Em andamento") ? "Em andamento" : execution.length > 0 ? "Planejado" : "Sem execução"}</span></div></button>; })}{monthActions.length === 0 && <div className="flex min-h-[88px] flex-col items-center justify-center rounded-xl border border-dashed border-border/60 px-2 text-center"><CalendarDays className="mb-1 size-4 text-muted-foreground/35" /><p className="text-[9px] text-muted-foreground/60">Nenhuma ação planejada</p></div>}</div></div>; })}</div></div></div>
           <div className="mt-3 rounded-md border border-dashed border-border/70 bg-muted/10 p-3"><div className="mb-2 flex items-center justify-between gap-2"><div><span className="text-[10px] font-mono-kasa uppercase tracking-wider text-muted-foreground">Sem período</span><p className="mt-1 text-[10px] text-muted-foreground">Ações criadas a partir do mapa que ainda precisam de uma data.</p></div><div className="flex items-center gap-2"><span className="text-[10px] text-muted-foreground">{unscheduledActions.length}</span><Button type="button" variant="outline" size="sm" className="h-7 text-[10px]" onClick={() => void addActionForMonth()}><Plus className="mr-1 size-3" /> Adicionar ação</Button></div></div>{unscheduledActions.length > 0 ? <div className="flex flex-wrap gap-2">{unscheduledActions.map((node) => { const project = node.linked_project_id ? projects.find((item) => item.id === node.linked_project_id) : null; const job = node.linked_job_id ? jobs.find((item) => item.id === node.linked_job_id) : null; return <button key={node.id} type="button" onClick={() => selectNode(node)} className="rounded border border-border/70 bg-background px-2.5 py-2 text-left text-[11px] transition-colors hover:border-primary/50"><span className="font-medium">{node.title}</span><span className="ml-2 text-[9px] text-muted-foreground">{job ? "Job ligado" : project ? "Projeto ligado" : "Definir mês"}</span></button>; })}</div> : <p className="text-[10px] text-muted-foreground">Nenhuma ação fora do calendário.</p>}</div>
         </section>
       )}
 
-      {selectedJobDialogAction && stagesQuery.data?.[0] && <NewJobDialog stage={stagesQuery.data[0]} open={Boolean(jobDialogActionId)} onOpenChange={(open) => { if (!open) { setJobDialogActionId(null); setJobDialogProjectId(null); setJobDialogPlanningMonth(null); } }} defaultClientId={clientId} defaultProjectId={selectedJobDialogProjectId ?? undefined} defaultStrategicNodeId={selectedJobDialogAction.id} defaultPlanningMonth={jobDialogPlanningMonth ?? undefined} defaultTitle={selectedJobDialogAction.title} defaultDescription={selectedJobDialogAction.description ?? undefined} onCreated={async (job) => { if (jobDialogPlanningMonth) { const monthlyProjectId = selectedJobDialogMonthlyLink?.project_id ?? jobDialogProjectId; if (!monthlyProjectId || job.project_id !== monthlyProjectId) { toast.error("A entrega precisa permanecer na campanha desta execução mensal."); await refresh(); return; } await saveMonthlyExecution(selectedJobDialogAction, jobDialogPlanningMonth, { jobId: job.id, projectId: monthlyProjectId }); await refreshMonthlyQueries(); } else { await linkAction(selectedJobDialogAction, { linked_job_id: job.id, linked_project_id: job.project_id ?? selectedJobDialogAction.linked_project_id ?? null }); } setJobDialogActionId(null); setJobDialogProjectId(null); setJobDialogPlanningMonth(null); }} />}
+      {selectedJobDialogAction && stagesQuery.data?.[0] && <NewJobDialog stage={stagesQuery.data[0]} open={Boolean(jobDialogActionId)} onOpenChange={(open) => { if (!open) { setJobDialogActionId(null); setJobDialogCalendarId(null); setJobDialogProjectId(null); setJobDialogPlanningMonth(null); } }} defaultClientId={clientId} defaultProjectId={selectedJobDialogProjectId ?? undefined} defaultStrategicNodeId={selectedJobDialogAction.id} defaultPlanningMonth={jobDialogPlanningMonth ?? undefined} defaultTitle={selectedJobDialogAction.title} defaultDescription={selectedJobDialogAction.description ?? undefined} onCreated={async (job) => { if (jobDialogPlanningMonth) { const monthlyProjectId = selectedJobDialogMonthlyLink?.project_id ?? jobDialogProjectId; if (!monthlyProjectId || job.project_id !== monthlyProjectId) { toast.error("A entrega precisa permanecer na campanha desta execução mensal."); await refresh(); return; } const calendarId = jobDialogCalendarId ?? selectedJobDialogMonthlyLink?.calendar_id;
+            if (!calendarId) {
+              toast.error("Selecione um calendário editorial para esta execução.");
+              await refresh();
+              return;
+            }
+            await saveMonthlyExecution(selectedJobDialogAction, jobDialogPlanningMonth, { calendarId, jobId: job.id, projectId: monthlyProjectId }); await refreshMonthlyQueries(); } else { await linkAction(selectedJobDialogAction, { linked_job_id: job.id, linked_project_id: job.project_id ?? selectedJobDialogAction.linked_project_id ?? null }); } setJobDialogActionId(null); setJobDialogCalendarId(null); setJobDialogProjectId(null); setJobDialogPlanningMonth(null); }} />}
     </div>
   );
 }
