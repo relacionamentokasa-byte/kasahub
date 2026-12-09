@@ -11,7 +11,6 @@ import {
   Eye,
   EyeOff,
   ExternalLink,
-  LayoutGrid,
   Link2,
   Plus,
   Save,
@@ -317,6 +316,8 @@ export function ClientStrategicMap({
   const canvasRef = useRef<HTMLDivElement>(null);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [selectedIds, setSelectedIds] = useState<Set<string>>(() => new Set());
+  const [connectionSourceId, setConnectionSourceId] = useState<string | null>(null);
+  const [connectionTargetSelectId, setConnectionTargetSelectId] = useState("");
   const [draft, setDraft] = useState<Partial<StrategicNode>>({});
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [actionMenuNodeId, setActionMenuNodeId] = useState<string | null>(null);
@@ -453,7 +454,7 @@ export function ClientStrategicMap({
   );
   const selected = nodes.find((node) => node.id === selectedId) ?? null;
   const actionNodes = nodes.filter((node) => node.type === "action");
-  const auxiliaryTypes = ["idea", "evidence", "hypothesis", "result"] as const;
+  const auxiliaryTypes = ["idea", "evidence", "hypothesis"] as const;
   const auxiliaryFor = (nodeId: string) => {
     const anchor = nodes.find((node) => node.id === nodeId);
     if (!anchor) return [];
@@ -1410,23 +1411,79 @@ export function ClientStrategicMap({
           </div>
           <Button size="sm" variant={nodes.length === 0 ? "default" : "outline"} onClick={() => void addNode("objective")}><Target className="mr-1.5 size-3.5" /> {nodes.length === 0 ? "Definir objetivo central" : "Adicionar objetivo"}</Button>
 
-          {nodes.length > 0 && <Button size="sm" variant="outline" onClick={() => void organizeMap()} disabled={organizing}><LayoutGrid className="mr-1.5 size-3.5" /> {organizing ? "Organizando…" : "Organizar visíveis"}</Button>}
-          {nodes.length > 0 && <>
-            <Button size="sm" variant="outline" onClick={selectAllVisible} disabled={selectedIds.size === visibleNodes.length}><Check className="mr-1.5 size-3.5" /> Selecionar todos</Button>
-            {selectedIds.size > 0 && <Button size="sm" variant="ghost" onClick={clearSelection}>Limpar seleção ({selectedIds.size})</Button>}
-          </>}
           {selected && <Button size="sm" variant="outline" onClick={() => setDrawerOpen(true)}><Edit3 className="mr-1.5 size-3.5" /> Abrir detalhes</Button>}
-          <span className="text-[10px] text-muted-foreground">Organize a estrutura quando quiser; depois ajuste os cards livremente. Use Ctrl/Cmd + clique para escolher vários cards.</span>
+          <span className="text-[10px] text-muted-foreground">Escolha um card para editar, conectar ou adicionar o próximo passo.</span>
         </div>
       </div>
 
       <div className="relative">
         {nodeSearch.trim() && <div className="mb-3 rounded-lg border border-border/60 bg-card p-3">
           <div className="mb-2 flex items-center justify-between gap-2"><p className="text-[10px] font-mono-kasa uppercase tracking-wider text-muted-foreground">Resultados da busca</p><span className="text-[10px] text-muted-foreground">{searchResults.length} encontrados</span></div>
-          {searchResults.length > 0 ? <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">{searchResults.map((node) => <button key={node.id} type="button" onClick={() => { selectNode(node); setDrawerOpen(true); }} className="flex min-w-0 items-center gap-2 rounded-md border border-border/60 bg-background px-2.5 py-2 text-left transition-colors hover:border-primary/50 hover:bg-primary/5"><span className={cn("size-2 shrink-0 rounded-full", node.type === "objective" ? "bg-blue-500" : node.type === "direction" ? "bg-orange-500" : node.type === "action" ? "bg-teal-500" : "bg-violet-500")} /><span className="min-w-0"><span className="block truncate text-xs font-medium">{node.title}</span><span className="block text-[9px] text-muted-foreground">{getType(node.type).label}{canvasNodeIds.has(node.id) ? " · no canvas" : " · no contexto"}</span></span><ChevronRight className="ml-auto size-3 shrink-0 text-muted-foreground" /></button>)}</div> : <p className="text-xs text-muted-foreground">Nenhum elemento corresponde a essa busca.</p>}
+          {searchResults.length > 0 ? <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">{searchResults.map((node) => <button key={node.id} type="button" onClick={() => { selectNode(node); setDrawerOpen(true); }} className="flex min-w-0 items-center gap-2 rounded-md border border-border/60 bg-background px-2.5 py-2 text-left transition-colors hover:border-primary/50 hover:bg-primary/5"><span className={cn("size-2 shrink-0 rounded-full", node.type === "objective" ? "bg-blue-500" : node.type === "direction" ? "bg-orange-500" : node.type === "action" ? "bg-teal-500" : "bg-violet-500")} /><span className="min-w-0"><span className="block truncate text-xs font-medium">{node.title}</span><span className="block text-[9px] text-muted-foreground">{getType(node.type).label}{["objective", "direction", "action", "result"].includes(node.type) ? " · na estrutura" : " · no contexto"}</span></span><ChevronRight className="ml-auto size-3 shrink-0 text-muted-foreground" /></button>)}</div> : <p className="text-xs text-muted-foreground">Nenhum elemento corresponde a essa busca.</p>}
         </div>}
-        <div className="mb-2 flex flex-wrap items-center justify-between gap-2 text-[10px] text-muted-foreground"><span>Objetivos, direções e ações formam o mapa estratégico.</span><span>{nodes.length - canvasNodeIds.size} elementos de contexto ficam disponíveis na busca e no painel lateral.</span></div>
-        <div className="overflow-auto rounded-lg border border-border/60">
+        <div className="mb-2 flex flex-wrap items-center justify-between gap-2 text-[10px] text-muted-foreground"><span>Objetivos, direções e ações formam o mapa estratégico.</span><span>{auxiliaryNodes.length} elementos de contexto ficam disponíveis no quadro e no painel lateral.</span></div>
+        <div className="space-y-4">
+          <div className="overflow-x-auto rounded-2xl border border-border/70 bg-card shadow-sm">
+            <div className="min-w-[1120px] p-4">
+              <div className="mb-4 flex items-start justify-between gap-4 border-b border-border/60 pb-4">
+                <div>
+                  <p className="text-[10px] font-mono-kasa uppercase tracking-[0.16em] text-primary">Estrutura estratégica</p>
+                  <h3 className="mt-1 font-display text-xl font-semibold">Do destino ao resultado</h3>
+                  <p className="mt-1 max-w-2xl text-xs leading-relaxed text-muted-foreground">Organize o raciocínio em uma sequência clara. As relações existentes aparecem como vínculos entre os cards, sem depender de posicionamento manual.</p>
+                </div>
+                <div className="flex shrink-0 items-center gap-2 rounded-lg border border-border/60 bg-muted/30 px-3 py-2 text-[10px] text-muted-foreground">
+                  <span className="size-2 rounded-full bg-primary" />
+                  {edges.length} {edges.length === 1 ? "relação" : "relações"}
+                </div>
+              </div>
+              {connectionSourceId && (
+                <div className="mb-4 flex flex-wrap items-center gap-2 rounded-xl border border-primary/30 bg-primary/5 p-3">
+                  <span className="text-[10px] font-medium text-primary">Conectar a partir de: <strong>{nodes.find((node) => node.id === connectionSourceId)?.title}</strong></span>
+                  <select aria-label="Elemento de destino da relação" value={connectionTargetSelectId} onChange={(event) => setConnectionTargetSelectId(event.target.value)} className="h-8 min-w-[220px] rounded-md border border-input bg-background px-2 text-[10px]">
+                    <option value="">Escolha o destino</option>
+                    {nodes.filter((node) => node.id !== connectionSourceId).map((node) => <option key={node.id} value={node.id}>{getType(node.type).label} · {node.title}</option>)}
+                  </select>
+                  <Button type="button" size="sm" className="h-8 text-[10px]" disabled={!connectionTargetSelectId} onClick={() => { const targetId = connectionTargetSelectId; if (!connectionSourceId || !targetId) return; void createConnection(connectionSourceId, targetId).then(() => { setConnectionSourceId(null); setConnectionTargetSelectId(""); }); }}>Salvar relação</Button>
+                  <Button type="button" size="sm" variant="ghost" className="h-8 text-[10px]" onClick={() => { setConnectionSourceId(null); setConnectionTargetSelectId(""); }}>Cancelar</Button>
+                </div>
+              )}
+              <div className="grid grid-cols-4 gap-4">
+                {[
+                  { type: "objective" as const, label: "Objetivos", subtitle: "O destino que precisa ser verdade", accent: "border-blue-500/40 bg-blue-500/[0.04]", dot: "bg-blue-500" },
+                  { type: "direction" as const, label: "Direções", subtitle: "As escolhas que orientam o caminho", accent: "border-orange-500/40 bg-orange-500/[0.04]", dot: "bg-orange-500" },
+                  { type: "action" as const, label: "Ações", subtitle: "O trabalho que será executado", accent: "border-teal-500/40 bg-teal-500/[0.04]", dot: "bg-teal-500" },
+                  { type: "result" as const, label: "Resultados", subtitle: "O que aprendemos ou alcançamos", accent: "border-fuchsia-500/40 bg-fuchsia-500/[0.04]", dot: "bg-fuchsia-500" },
+                ].map((column) => {
+                  const columnNodes = nodes.filter((node) => node.type === column.type && !hiddenNodeIds.has(node.id)).sort((left, right) => left.sort_order - right.sort_order || left.id.localeCompare(right.id));
+                  return <section key={column.type} className={cn("flex min-h-[460px] flex-col rounded-xl border p-3", column.accent)}>
+                    <div className="mb-3 flex items-start justify-between gap-2 border-b border-border/50 pb-3"><div><div className="flex items-center gap-2"><span className={cn("size-2 rounded-full", column.dot)} /><h4 className="text-xs font-semibold">{column.label}</h4></div><p className="mt-1 text-[9px] leading-relaxed text-muted-foreground">{column.subtitle}</p></div><span className="rounded-full bg-background/70 px-2 py-1 text-[9px] font-mono-kasa text-muted-foreground">{columnNodes.length}</span></div>
+                    <div className="flex flex-1 flex-col gap-3">
+                      {columnNodes.map((node) => {
+                        const visual = getType(node.type);
+                        const contextNodes = auxiliaryFor(node.id);
+                        const parentRelations = edges.filter((edge) => edge.target_node_id === node.id).map((edge) => nodes.find((item) => item.id === edge.source_node_id)).filter((item): item is StrategicNode => Boolean(item));
+                        return <article key={node.id} className={cn("group relative rounded-xl border bg-background/90 p-3 shadow-sm transition-all hover:-translate-y-0.5 hover:shadow-md", selectedIds.has(node.id) ? "border-primary ring-2 ring-primary/20" : "border-border/70", connectionSourceId === node.id && "border-primary ring-2 ring-primary/30")}>
+                          <button type="button" aria-label={`Abrir ${visual.label} ${node.title}`} onClick={() => { selectNode(node); setDrawerOpen(true); }} className="w-full text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2">
+                            <div className="mb-2 flex items-center justify-between gap-2"><span className="flex items-center gap-1.5 text-[9px] font-mono-kasa uppercase tracking-[0.12em] text-muted-foreground"><visual.icon className="size-3" /> {visual.label}</span>{node.linked_job_id || node.linked_project_id ? <Link2 className="size-3 text-primary" /> : null}</div>
+                            <p className="break-words text-sm font-semibold leading-snug">{node.title}</p>
+                            {node.description && <p className="mt-2 line-clamp-3 text-[10px] leading-relaxed text-muted-foreground">{node.description}</p>}
+                          </button>
+                          {parentRelations.length > 0 && <div className="mt-3 flex flex-wrap gap-1"><span className="text-[8px] uppercase tracking-wider text-muted-foreground">Vem de</span>{parentRelations.slice(0, 2).map((parent) => <span key={parent.id} className="max-w-full truncate rounded-full bg-muted px-2 py-1 text-[8px] text-muted-foreground">{parent.title}</span>)}</div>}
+                          {contextNodes.length > 0 && <div className="mt-3 rounded-lg bg-muted/50 p-2"><p className="text-[8px] font-mono-kasa uppercase tracking-wider text-muted-foreground">Contexto · {contextNodes.length}</p><div className="mt-1 flex flex-wrap gap-1">{contextNodes.slice(0, 3).map((context) => <span key={context.id} className="max-w-full truncate rounded-full border border-border/70 bg-background px-2 py-1 text-[8px]">{context.title}</span>)}{contextNodes.length > 3 && <span className="rounded-full bg-background px-2 py-1 text-[8px] text-muted-foreground">+{contextNodes.length - 3}</span>}</div></div>}
+                          <div className="mt-3 flex flex-wrap items-center gap-1.5 border-t border-border/50 pt-2"><button type="button" className="rounded-md px-2 py-1 text-[9px] font-medium text-primary hover:bg-primary/10" onClick={() => { setConnectionSourceId(node.id); setConnectionTargetSelectId(""); }}>Conectar</button>{(node.type === "objective" || node.type === "direction" || node.type === "action") && <button type="button" className="rounded-md px-2 py-1 text-[9px] font-medium text-muted-foreground hover:bg-muted" onClick={() => { setActionMenuNodeId((current) => current === node.id ? null : node.id); setSelectedId(node.id); setDraft(node); }}>Adicionar abaixo</button>}<button type="button" aria-label={`Excluir ${visual.label} ${node.title}`} className="ml-auto rounded-md p-1 text-muted-foreground hover:bg-destructive/10 hover:text-destructive" onClick={() => void removeNode(node)}><Trash2 className="size-3" /></button></div>
+                          {actionMenuNodeId === node.id && <div className="mt-2 flex gap-1 rounded-lg border border-border/70 bg-card p-1.5"><button type="button" className="flex items-center gap-1 rounded-md px-2 py-1 text-[9px] font-medium text-orange-700 hover:bg-orange-500/10 dark:text-orange-300" onClick={() => void addContextualNode(node, "direction")}><ArrowRight className="size-3" /> Direção</button><button type="button" className="flex items-center gap-1 rounded-md px-2 py-1 text-[9px] font-medium text-teal-700 hover:bg-teal-500/10 dark:text-teal-300" onClick={() => void addContextualNode(node, "action")}><Check className="size-3" /> Ação</button></div>}
+                        </article>;
+                      })}
+                      {columnNodes.length === 0 && <div className="flex flex-1 items-center justify-center rounded-xl border border-dashed border-border/60 bg-background/40 p-5 text-center text-[10px] text-muted-foreground">Nenhum elemento nesta etapa ainda.</div>}
+                    </div>
+                  </section>;
+                })}
+              </div>
+            </div>
+          </div>
+          {looseAuxiliaryNodes.length > 0 && <section className="rounded-2xl border border-border/70 bg-card p-4"><div className="mb-3 flex items-center justify-between gap-2"><div><p className="text-[10px] font-mono-kasa uppercase tracking-[0.16em] text-primary">Contexto estratégico</p><p className="mt-1 text-xs text-muted-foreground">Ideias, evidências e hipóteses que ainda não foram ligadas a uma etapa principal.</p></div><Badge variant="outline">{looseAuxiliaryNodes.length}</Badge></div><div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-4">{looseAuxiliaryNodes.map((node) => <button key={node.id} type="button" onClick={() => { selectNode(node); setDrawerOpen(true); }} className="rounded-xl border border-border/70 bg-muted/20 p-3 text-left transition-colors hover:border-primary/50 hover:bg-primary/5"><span className="text-[9px] font-mono-kasa uppercase tracking-wider text-muted-foreground">{getType(node.type).label}</span><p className="mt-1 break-words text-xs font-medium">{node.title}</p></button>)}</div></section>}
+        </div>
+        <div className="hidden">
           <div ref={canvasRef} onPointerDown={(event) => { if (event.target === event.currentTarget) clearSelection(); }} className="relative min-h-[760px] min-w-[900px] bg-[radial-gradient(circle_at_50%_45%,hsl(var(--primary)/.08),transparent_45%),linear-gradient(hsl(var(--border)/.16)_1px,transparent_1px),linear-gradient(90deg,hsl(var(--border)/.16)_1px,transparent_1px)] bg-[size:auto,32px_32px,32px_32px] md:min-h-[820px] md:min-w-[1100px]">
           <div className="pointer-events-none absolute left-4 right-4 top-4 z-10 space-y-3">
             <div>
