@@ -1919,8 +1919,6 @@ export type Database = {
           file_url: string
           id: string
           job_id: string
-          share_link_id: string | null
-          uploaded_by_partner_id: string | null
           user_id: string | null
         }
         ComputedFields: never
@@ -1933,8 +1931,6 @@ export type Database = {
           file_url: string
           id?: string
           job_id: string
-          share_link_id?: string | null
-          uploaded_by_partner_id?: string | null
           user_id?: string | null
         }
         Update: {
@@ -1946,8 +1942,6 @@ export type Database = {
           file_url?: string
           id?: string
           job_id?: string
-          share_link_id?: string | null
-          uploaded_by_partner_id?: string | null
           user_id?: string | null
         }
         Relationships: [
@@ -1960,57 +1954,6 @@ export type Database = {
           },
         ]
       }
-      job_share_links: {
-        Row: {
-          created_at: string
-          created_by: string | null
-          expires_at: string
-          id: string
-          job_id: string
-          last_accessed_at: string | null
-          partner_id: string | null
-          revoked_at: string | null
-          token_hash: string
-        }
-        Insert: {
-          created_at?: string
-          created_by?: string | null
-          expires_at?: string
-          id?: string
-          job_id: string
-          last_accessed_at?: string | null
-          partner_id?: string | null
-          revoked_at?: string | null
-          token_hash: string
-        }
-        Update: {
-          created_at?: string
-          created_by?: string | null
-          expires_at?: string
-          id?: string
-          job_id?: string
-          last_accessed_at?: string | null
-          partner_id?: string | null
-          revoked_at?: string | null
-          token_hash?: string
-        }
-        Relationships: [
-          {
-            foreignKeyName: "job_share_links_job_id_fkey"
-            columns: ["job_id"]
-            isOneToOne: false
-            referencedRelation: "jobs"
-            referencedColumns: ["id"]
-          },
-          {
-            foreignKeyName: "job_share_links_partner_id_fkey"
-            columns: ["partner_id"]
-            isOneToOne: false
-            referencedRelation: "partners"
-            referencedColumns: ["id"]
-          },
-        ]
-      }
       job_checklist: {
         Row: {
           content: string
@@ -2019,7 +1962,6 @@ export type Database = {
           id: string
           job_id: string
           order_index: number
-          partner_id: string | null
           responsible_id: string | null
         }
         ComputedFields: never
@@ -2030,7 +1972,6 @@ export type Database = {
           id?: string
           job_id: string
           order_index?: number
-          partner_id?: string | null
           responsible_id?: string | null
         }
         Update: {
@@ -2040,7 +1981,6 @@ export type Database = {
           id?: string
           job_id?: string
           order_index?: number
-          partner_id?: string | null
           responsible_id?: string | null
         }
         Relationships: [
