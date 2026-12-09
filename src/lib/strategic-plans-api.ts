@@ -434,3 +434,8 @@ export async function clearStrategicActionJob(
     job_id: null,
   });
 }
+
+export async function deleteStrategicActionJob(id: string) {
+  const { error } = await db.from("strategic_action_jobs").delete().eq("id", id);
+  if (error) throw strategicSchemaError(error);
+}
