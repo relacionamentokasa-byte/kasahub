@@ -33,7 +33,7 @@ async function resolveShare(tokenValue: string) {
   const [{ data: checklist, error: checklistError }, attachments] = await Promise.all([
     supabaseAdmin
       .from("job_checklist")
-      .select("id, content, done, order_index")
+      .select("id, content, done, order_index, partner_id")
       .eq("job_id", share.job_id)
       .order("order_index", { ascending: true }),
     signedAttachmentRows(share.job_id),
@@ -136,6 +136,72 @@ export const Route = createFileRoute("/api/public/job-share/$token")({
         } catch (error) {
           console.error("[Public Job Share POST]", error);
           return Response.json({ error: "upload_failed" }, { status: 500 });
+        }
+      },
+      // Designer finaliza a entrega: conclui as etapas dele e avisa a equipe.
+      PUT: async ({ params, request }) => {
+        try {
+          const result = await resolveShare(params.token);
+          if (result.response) return result.response;
+          const { share, payload } = result;
+
+          const body = (await request.json().catch(() => null)) as { note?: unknown } | null;
+          const note = typeof body?.note === "string" ? body.note.trim().slice(0, 1000) : "";
+
+          const deliveredCount = payload.attachments.filter((a) => a.share_link_id === share.id).length;
+          if (deliveredCount === 0) {
+            return Response.json({ error: "no_delivery_files" }, { status: 400 });
+          }
+
+          // Marca como concluídas apenas as etapas atribuídas a este parceiro.
+          let completedItems = 0;
+          if (share.partner_id) {
+            const { data: done, error: doneError } = await supabaseAdmin
+              .from("job_checklist")
+              .update({ done: true })
+              .eq("job_id", share.job_id)
+              .eq("partner_id", share.partner_id)
+              .eq("done", false)
+              .select("id");
+            if (doneError) throw doneError;
+            completedItems = done?.length ?? 0;
+          }
+
+          const { data: jobRow } = await supabaseAdmin
+            .from("jobs")
+            .select("main_responsible_id, assignee_id")
+            .eq("id", share.job_id)
+            .maybeSingle();
+
+          const recipients = new Set<string>();
+          for (const id of [jobRow?.main_responsible_id, jobRow?.assignee_id, share.created_by]) {
+            if (id) recipients.add(id);
+          }
+
+          const partnerName = payload.partner?.name ?? "O parceiro";
+          const fileLabel = deliveredCount === 1 ? "1 arquivo" : `${deliveredCount} arquivos`;
+          const mensagem = `${partnerName} enviou ${fileLabel} em "${payload.job.title}" para revisão.${note ? ` Obs.: ${note}` : ""}`;
+
+          if (recipients.size > 0) {
+            const { error: notifyError } = await supabaseAdmin.from("notificacoes").insert(
+              [...recipients].map((user_id) => ({
+                user_id,
+                titulo: "Entrega recebida no job",
+                mensagem,
+                tipo: "info",
+                link: `/jobs?jobId=${share.job_id}`,
+              })),
+            );
+            if (notifyError) console.error("[Public Job Share PUT] notify failed", notifyError);
+          }
+
+          return Response.json(
+            { ok: true, completed_items: completedItems, notified: recipients.size },
+            { headers: { "Cache-Control": "no-store" } },
+          );
+        } catch (error) {
+          console.error("[Public Job Share PUT]", error);
+          return Response.json({ error: "complete_failed" }, { status: 500 });
         }
       },
     },

@@ -12,11 +12,13 @@ import {
   FileUp,
   Loader2,
   Paperclip,
+  Send,
   Upload,
   XCircle,
 } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
+import { cn } from "@/lib/utils";
 import { Progress } from "@/components/ui/progress";
 import { AttachmentViewer } from "@/components/AttachmentViewer";
 import { FileThumbnail } from "@/components/FileThumbnail";
@@ -103,6 +105,10 @@ function SharedJobPage() {
   const fileInputRef = useRef<HTMLInputElement>(null);
   const [viewerConfig, setViewerConfig] = useState<{ url: string; name: string } | null>(null);
   const [uploadItems, setUploadItems] = useState<UploadItem[]>([]);
+  const [isDragging, setIsDragging] = useState(false);
+  const [note, setNote] = useState("");
+  const [isCompleting, setIsCompleting] = useState(false);
+  const [completedAt, setCompletedAt] = useState<Date | null>(null);
 
   const query = useQuery<PublicJobPayload>({
     queryKey: ["public-job-share", token],
@@ -175,6 +181,34 @@ function SharedJobPage() {
     if (fileInputRef.current) fileInputRef.current.value = "";
   };
 
+  const completeDelivery = async () => {
+    if (isCompleting) return;
+    setIsCompleting(true);
+    try {
+      const response = await fetch(`/api/public/job-share/${encodeURIComponent(token)}`, {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ note }),
+      });
+      if (!response.ok) {
+        const body = (await response.json().catch(() => null)) as { error?: string } | null;
+        throw new Error(
+          body?.error === "no_delivery_files"
+            ? "Envie pelo menos um arquivo antes de concluir."
+            : "Não foi possível concluir a entrega.",
+        );
+      }
+      setCompletedAt(new Date());
+      setNote("");
+      toast.success("Entrega enviada para revisão. A equipe foi avisada.");
+      await query.refetch();
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "Não foi possível concluir a entrega.");
+    } finally {
+      setIsCompleting(false);
+    }
+  };
+
   if (query.isLoading) {
     return (
       <PageFrame>
@@ -208,6 +242,7 @@ function SharedJobPage() {
   const description = job.description?.trim() ?? "";
   const hasFormattedDescription = /<[a-z][\s\S]*>/i.test(description);
   const sanitizedDescription = hasFormattedDescription ? sanitizeJobDescription(description) : "";
+  const deliveredFiles = attachments.filter((attachment) => attachment.share_link_id !== null);
 
   return (
     <div className="min-h-screen bg-muted/30 px-4 py-8 text-foreground sm:px-6 lg:py-12">
@@ -298,30 +333,45 @@ function SharedJobPage() {
           </section>
 
           <section className="space-y-4 rounded-2xl border border-border/60 bg-card p-5 shadow-sm sm:p-7">
-            <div className="flex items-center justify-between gap-3">
-              <div>
-                <h2 className="text-sm font-semibold">Materiais do job</h2>
-                <p className="mt-1 text-xs text-muted-foreground">Veja os arquivos existentes ou envie novos materiais.</p>
-              </div>
-              <Button
-                type="button"
-                size="sm"
-                onClick={() => fileInputRef.current?.click()}
-                disabled={isUploading}
-                className="shrink-0 gap-1.5"
-              >
-                {isUploading ? <Loader2 className="size-3.5 animate-spin" /> : <FileUp className="size-3.5" />}
-                Enviar
-              </Button>
-              <input
-                ref={fileInputRef}
-                type="file"
-                multiple
-                className="hidden"
-                disabled={isUploading}
-                onChange={(event) => void uploadFiles(Array.from(event.target.files ?? []))}
-              />
+            <div>
+              <h2 className="text-sm font-semibold">Entregar arte final</h2>
+              <p className="mt-1 text-xs text-muted-foreground">Envie os arquivos do job e conclua para avisar a equipe.</p>
             </div>
+
+            <button
+              type="button"
+              onClick={() => fileInputRef.current?.click()}
+              onDragOver={(event) => {
+                event.preventDefault();
+                setIsDragging(true);
+              }}
+              onDragLeave={() => setIsDragging(false)}
+              onDrop={(event) => {
+                event.preventDefault();
+                setIsDragging(false);
+                void uploadFiles(Array.from(event.dataTransfer.files ?? []));
+              }}
+              disabled={isUploading}
+              className={cn(
+                "flex w-full flex-col items-center justify-center gap-2 rounded-xl border-2 border-dashed px-4 py-8 text-center transition-colors focus-visible:outline-2 focus-visible:outline-primary",
+                isDragging ? "border-primary bg-primary/10" : "border-border bg-muted/20 hover:border-primary/60 hover:bg-primary/5",
+                isUploading && "cursor-wait opacity-70",
+              )}
+            >
+              <span className="flex size-11 items-center justify-center rounded-full bg-primary/10 text-primary">
+                {isUploading ? <Loader2 className="size-5 animate-spin" /> : <FileUp className="size-5" />}
+              </span>
+              <span className="text-sm font-medium">Arraste a arte final aqui ou clique para selecionar</span>
+              <span className="text-[11px] text-muted-foreground">Você pode enviar vários arquivos de uma vez</span>
+            </button>
+            <input
+              ref={fileInputRef}
+              type="file"
+              multiple
+              className="hidden"
+              disabled={isUploading}
+              onChange={(event) => void uploadFiles(Array.from(event.target.files ?? []))}
+            />
 
             {uploadItems.length > 0 && (
               <div className="space-y-2 rounded-xl border border-border/60 bg-muted/20 p-3">
@@ -353,6 +403,36 @@ function SharedJobPage() {
               </div>
             )}
 
+            <div className="space-y-2 rounded-xl border border-border/60 bg-muted/10 p-3">
+              <label htmlFor="delivery-note" className="text-xs font-medium">Observação para a equipe (opcional)</label>
+              <textarea
+                id="delivery-note"
+                value={note}
+                onChange={(event) => setNote(event.target.value)}
+                maxLength={1000}
+                rows={2}
+                className="w-full resize-none rounded-lg border border-border bg-background px-3 py-2 text-sm"
+                placeholder="Ex.: versão final com ajustes de cor"
+              />
+              <Button
+                type="button"
+                className="w-full gap-2"
+                onClick={() => void completeDelivery()}
+                disabled={isCompleting || isUploading || deliveredFiles.length === 0}
+              >
+                {isCompleting ? <Loader2 className="size-4 animate-spin" /> : <Send className="size-4" />}
+                Concluir e enviar para revisão
+              </Button>
+              {deliveredFiles.length === 0 ? (
+                <p className="text-[11px] text-muted-foreground">Envie pelo menos um arquivo para concluir.</p>
+              ) : completedAt ? (
+                <p className="flex items-center gap-1 text-[11px] text-emerald-600">
+                  <CheckCircle2 className="size-3.5" /> Entrega enviada às {format(completedAt, "HH:mm")}. A equipe foi avisada.
+                </p>
+              ) : null}
+            </div>
+
+            <h3 className="pt-1 text-xs font-semibold text-muted-foreground">Arquivos do job</h3>
             <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
               {attachments.map((attachment) => (
                 <div key={attachment.id} className="group overflow-hidden rounded-xl border border-border/60 bg-muted/10">
