@@ -381,6 +381,32 @@ export function mergeLegacyEditorialPosts(
   });
 }
 
+export type DashboardJob = Pick<
+  Job,
+  | "id"
+  | "client_id"
+  | "status"
+  | "due_date"
+  | "done_at"
+  | "created_at"
+  | "custom_fields"
+  | "main_responsible_id"
+  | "assignee_id"
+>;
+
+/** Carrega somente os campos usados pelos gráficos, sem anexos e roteiros. */
+export async function fetchDashboardJobs(): Promise<DashboardJob[]> {
+  const { data, error } = await supabase
+    .from("jobs")
+    .select(
+      "id, client_id, status, due_date, done_at, created_at, custom_fields, main_responsible_id, assignee_id",
+    )
+    .order("created_at", { ascending: false });
+
+  if (error) throw error;
+  return data ?? [];
+}
+
 export async function fetchJobs(
   filters: { projectId?: string; clientId?: string; serviceId?: string; period?: string } = {},
 ): Promise<Job[]> {

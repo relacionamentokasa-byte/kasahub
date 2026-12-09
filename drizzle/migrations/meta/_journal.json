@@ -85,6 +85,13 @@
       "when": 1796851893706,
       "tag": "0011_add_job_checklist_partner",
       "breakpoints": true
+    },
+    {
+      "idx": 12,
+      "version": "7",
+      "when": 1796854568171,
+      "tag": "0012_add_operational_read_indexes",
+      "breakpoints": true
     }
   ]
 }

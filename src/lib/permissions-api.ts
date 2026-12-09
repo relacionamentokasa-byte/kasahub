@@ -111,16 +111,16 @@ export async function fetchProfilesWithRoles(): Promise<ProfileWithRole[]> {
   return (data ?? []) as ProfileWithRole[];
 }
 
-export async function fetchMyPermissions(): Promise<PermissionMap> {
+export async function fetchMyPermissions(userId?: string): Promise<PermissionMap> {
   try {
-    const { data: userData } = await supabase.auth.getUser();
-    if (!userData.user) return {};
-    
+    const resolvedUserId = userId ?? (await supabase.auth.getUser()).data.user?.id;
+    if (!resolvedUserId) return {};
+
     // Simplificamos ao máximo para evitar join que pode falhar
     const { data, error } = await supabase
       .from("profiles")
       .select("custom_role_id")
-      .eq("id", userData.user.id)
+      .eq("id", resolvedUserId)
       .maybeSingle();
       
     if (error || !data?.custom_role_id) return {};

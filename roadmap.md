@@ -1,0 +1,8 @@
+# Otimização de desempenho
+
+- [x] Criar índices para Jobs, anexos e checklists.
+- [x] Desativar a rotina diária que chamava uma função inexistente.
+- [ ] Remover em lotes apenas os logs de agendamentos antigos, preservando os lembretes ativos.
+- [x] Usar uma consulta leve de Jobs no Dashboard.
+- [x] Compartilhar a sessão entre perfil, permissões e notificações.
+- [ ] Validar banco, testes, build e navegação autenticada.

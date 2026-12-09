@@ -22,6 +22,7 @@ import {
   startTitleFlash
 } from "@/lib/critical-notification-bus";
 import { navigateToNotificationLink } from "@/lib/notification-navigation";
+import { useCurrentUser } from "@/hooks/use-current-user";
 
 const IconForCategory = ({ tipo }: { tipo: string }) => {
   if (tipo === 'critical') return React.createElement(AlertCircle, { className: "size-4 text-rose-500" });
@@ -38,13 +39,7 @@ export function useRealtimeNotifications() {
   const qc = useQueryClient();
   const navigate = useNavigate();
 
-  const { data: { user } = {} } = useQuery({
-    queryKey: ["auth-user"],
-    queryFn: async () => {
-      const { data } = await supabase.auth.getUser();
-      return data;
-    }
-  });
+  const { data: { user } = {} } = useCurrentUser();
 
   const { data: prefs } = useQuery({
     queryKey: ["notification-preferences", user?.id],

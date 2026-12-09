@@ -11,14 +11,14 @@ export interface Notificacao {
   created_at: string;
 }
 
-export async function fetchNotifications() {
-  const { data: { user } } = await supabase.auth.getUser();
-  if (!user) return [];
+export async function fetchNotifications(userId?: string) {
+  const resolvedUserId = userId ?? (await supabase.auth.getUser()).data.user?.id;
+  if (!resolvedUserId) return [];
 
   const { data, error } = await supabase
     .from("notificacoes")
     .select("*")
-    .eq("user_id", user.id)
+    .eq("user_id", resolvedUserId)
     .order("created_at", { ascending: false });
 
   if (error) {

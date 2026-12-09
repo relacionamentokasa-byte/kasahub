@@ -30,6 +30,7 @@ import {
   Loader2,
 } from "lucide-react";
 import { usePermissions } from "@/hooks/use-permissions";
+import { useCurrentUser } from "@/hooks/use-current-user";
 import type { ModuleId } from "@/lib/permissions-api";
 import {
   Sidebar,
@@ -245,9 +246,12 @@ export function AppSidebar() {
 }
 
 function UserFooter({ collapsed }: { collapsed: boolean }) {
+  const { data: { user } = {} } = useCurrentUser();
   const { data: profile } = useQuery({
-    queryKey: ["my-profile"],
-    queryFn: fetchMyProfile,
+    queryKey: ["my-profile", user?.id],
+    queryFn: () => fetchMyProfile(user?.id),
+    enabled: !!user?.id,
+    staleTime: 60_000,
   });
 
   const name = profile?.display_name || profile?.full_name || "Membro";

@@ -8,6 +8,7 @@ import { Label } from "@/components/ui/label";
 import { ProfileImageUpload } from "@/components/profile/ProfileImageUpload";
 import { fetchMyProfile, updateMyProfile } from "@/lib/profile-api";
 import { useTheme } from "@/lib/theme";
+import { useCurrentUser } from "@/hooks/use-current-user";
 
 function Field({
   label,
@@ -31,6 +32,7 @@ function Field({
 export function UserProfileTab({ canEdit: _canEdit }: { canEdit?: boolean }) {
   const qc = useQueryClient();
   const { theme, setTheme } = useTheme();
+  const { data: { user } = {} } = useCurrentUser();
 
   const themeOptions: { value: "light" | "dark"; label: string; desc: string; icon: typeof Sun }[] = [
     { value: "light", label: "Tema Claro", desc: "Fundo claro e contrastado.", icon: Sun },
@@ -38,8 +40,10 @@ export function UserProfileTab({ canEdit: _canEdit }: { canEdit?: boolean }) {
   ];
 
   const { data: profile, isLoading } = useQuery({
-    queryKey: ["my-profile"],
-    queryFn: fetchMyProfile,
+    queryKey: ["my-profile", user?.id],
+    queryFn: () => fetchMyProfile(user?.id),
+    enabled: !!user?.id,
+    staleTime: 60_000,
   });
 
   const [form, setForm] = useState<any>({});

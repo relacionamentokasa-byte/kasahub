@@ -32,14 +32,18 @@ import { ptBR } from "date-fns/locale";
 import { useNavigate } from "@tanstack/react-router";
 import { toast } from "sonner";
 import { navigateToNotificationLink } from "@/lib/notification-navigation";
+import { useCurrentUser } from "@/hooks/use-current-user";
 
 export function NotificationCenter({ className }: { className?: string } = {}) {
   const qc = useQueryClient();
   const navigate = useNavigate();
+  const { data: { user } = {} } = useCurrentUser();
 
   const { data: notifications = [], isLoading } = useQuery({
-    queryKey: ["notificacoes"],
-    queryFn: fetchNotifications,
+    queryKey: ["notificacoes", user?.id],
+    queryFn: () => fetchNotifications(user?.id),
+    enabled: !!user?.id,
+    staleTime: 30_000,
   });
 
   // A subscrição em tempo real agora é gerenciada globalmente no useRealtimeNotifications

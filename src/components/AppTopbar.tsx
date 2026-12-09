@@ -21,6 +21,8 @@ import { PrivacyToggleButton } from "@/contexts/PrivacyContext";
 import { InstallPWAButton } from "./pwa/InstallPWAButton";
 import { ConnectionIndicator } from "./pwa/ConnectionIndicator";
 import { StorageImage } from "@/components/ui/storage-image";
+import { fetchMyProfile } from "@/lib/profile-api";
+import { useCurrentUser } from "@/hooks/use-current-user";
 
 type Profile = {
   display_name: string | null;
@@ -33,24 +35,13 @@ export function AppTopbar() {
   const navigate = useNavigate();
   const queryClient = useQueryClient();
   const { theme, toggle } = useTheme();
+  const { data: { user } = {} } = useCurrentUser();
 
   const { data: profile } = useQuery({
-    queryKey: ["my-profile"],
-    queryFn: async () => {
-      const { data: { user } } = await supabase.auth.getUser();
-      if (!user) return null;
-      const { data } = await supabase
-        .from("profiles")
-        .select("display_name, full_name, avatar_url")
-        .eq("id", user.id)
-        .maybeSingle();
-      return {
-        display_name: data?.display_name ?? null,
-        full_name: data?.full_name ?? null,
-        avatar_url: data?.avatar_url ?? null,
-        email: user.email ?? "",
-      };
-    },
+    queryKey: ["my-profile", user?.id],
+    queryFn: () => fetchMyProfile(user?.id),
+    enabled: !!user?.id,
+    staleTime: 60_000,
   });
 
   const handleSignOut = async () => {
