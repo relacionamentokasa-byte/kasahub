@@ -78,6 +78,13 @@
       "when": 1796849402273,
       "tag": "0010_create_job_share_links",
       "breakpoints": true
+    },
+    {
+      "idx": 11,
+      "version": "7",
+      "when": 1796851893706,
+      "tag": "0011_add_job_checklist_partner",
+      "breakpoints": true
     }
   ]
 }
