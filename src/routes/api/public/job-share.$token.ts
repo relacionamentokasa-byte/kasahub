@@ -33,7 +33,7 @@ async function resolveShare(tokenValue: string) {
   const [{ data: checklist, error: checklistError }, attachments] = await Promise.all([
     supabaseAdmin
       .from("job_checklist")
-      .select("id, content, done, order_index, partner_id")
+      .select("id, content, done, order_index")
       .eq("job_id", share.job_id)
       .order("order_index", { ascending: true }),
     signedAttachmentRows(share.job_id),
