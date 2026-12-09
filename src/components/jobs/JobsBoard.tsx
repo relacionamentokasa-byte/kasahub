@@ -1069,7 +1069,7 @@ export function JobsBoard({
                   >
                     {coverUrl && (
                       <div className="-mx-3.5 -mt-3.5 mb-1 aspect-[21/9] w-[calc(100%+1.75rem)] overflow-hidden border-b border-border/40 relative bg-muted/20">
-                        <StorageImage
+                        <StorageImage thumbWidth={640}
                           src={coverUrl}
                           alt={displayTitle}
                           className="size-full object-cover"
@@ -1342,7 +1342,7 @@ export function JobsBoard({
                             <div className="flex items-center gap-2.5 min-w-0 max-w-[280px] lg:max-w-xs">
                               {coverUrl ? (
                                 <div className="size-8 rounded overflow-hidden shrink-0 border border-border/60 bg-muted/30">
-                                  <StorageImage
+                                  <StorageImage thumbWidth={640}
                                     src={coverUrl}
                                     alt=""
                                     className="size-full object-cover"
@@ -1821,7 +1821,7 @@ function JobCardInner({
     >
       {coverUrl && (
         <div className="relative -mx-3 -mt-3 mb-2.5 aspect-[16/9] overflow-hidden rounded-t-lg bg-muted/30 border-b border-border/40">
-          <StorageImage
+          <StorageImage thumbWidth={640}
             src={coverUrl}
             alt={displayTitle}
             className="w-full h-full object-cover group-hover/card:scale-105 transition-transform duration-300"
@@ -1882,7 +1882,7 @@ function JobCardInner({
                 }}
               >
                 {(job as any).clients?.logo_url ? (
-                  <StorageImage
+                  <StorageImage thumbWidth={640}
                     src={(job as any).clients.logo_url}
                     alt=""
                     className="size-3.5 shrink-0 rounded object-cover border border-border/40"
@@ -1927,7 +1927,7 @@ function JobCardInner({
               >
                 {mainResp ? (
                   mainResp.avatar_url ? (
-                    <StorageImage
+                    <StorageImage thumbWidth={640}
                       src={mainResp.avatar_url}
                       alt=""
                       className="size-full object-cover"
@@ -1959,7 +1959,7 @@ function JobCardInner({
                 </span>
                 <div className="size-4 rounded-full overflow-hidden flex items-center justify-center shrink-0 border border-amber-500/40 bg-amber-500/10 ring-1 ring-amber-500/20">
                   {ballPerson.avatar_url ? (
-                    <StorageImage
+                    <StorageImage thumbWidth={640}
                       src={ballPerson.avatar_url}
                       alt=""
                       className="size-full object-cover"

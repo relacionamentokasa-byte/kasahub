@@ -217,7 +217,7 @@ function ClientDetail() {
             <div className="flex items-center gap-3.5">
               <div className="size-11 rounded-lg bg-muted border border-border/60 flex items-center justify-center text-foreground text-base font-mono-kasa font-bold shrink-0">
                 {client?.logo_url ? (
-                  <StorageImage src={client?.logo_url} alt={client?.name} className="size-full object-cover rounded-lg" />
+                  <StorageImage thumbWidth={160} src={client?.logo_url} alt={client?.name} className="size-full object-cover rounded-lg" />
                 ) : (
                   (client?.company || client?.name)?.[0]?.toUpperCase()
                 )}

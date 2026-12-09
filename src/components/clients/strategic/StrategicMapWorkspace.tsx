@@ -368,7 +368,7 @@ function ClientAvatar({ client, size }: { client: Client; size: string }) {
   const label = clientLabel(client);
   return (
     <span className={cn("relative flex shrink-0 items-center justify-center overflow-hidden rounded-md border border-border/60 bg-muted text-xs font-semibold", size)}>
-      {client.logo_url ? <StorageImage src={client.logo_url} alt={label} className="size-full object-cover" /> : label.slice(0, 1).toUpperCase()}
+      {client.logo_url ? <StorageImage thumbWidth={160} src={client.logo_url} alt={label} className="size-full object-cover" /> : label.slice(0, 1).toUpperCase()}
     </span>
   );
 }

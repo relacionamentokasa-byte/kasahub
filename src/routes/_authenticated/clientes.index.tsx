@@ -160,7 +160,7 @@ function ClientsPage() {
                     >
                       <div className="size-7 rounded bg-muted flex items-center justify-center text-foreground font-mono-kasa text-xs font-bold shrink-0 border border-border/60">
                         {client.logo_url ? (
-                          <StorageImage src={client.logo_url} alt={client.name} className="size-full object-cover rounded" />
+                          <StorageImage thumbWidth={160} src={client.logo_url} alt={client.name} className="size-full object-cover rounded" />
                         ) : (
                           (client.company || client.name)?.[0]?.toUpperCase()
                         )}
@@ -334,7 +334,7 @@ function ClientsPage() {
                   >
                     <div className="size-9 rounded-lg bg-muted flex items-center justify-center text-foreground font-mono-kasa text-xs font-bold shrink-0 border border-border/60">
                       {client.logo_url ? (
-                        <StorageImage src={client.logo_url} alt={client.name} className="size-full object-cover rounded-lg" />
+                        <StorageImage thumbWidth={160} src={client.logo_url} alt={client.name} className="size-full object-cover rounded-lg" />
                       ) : (
                         (client.company || client.name)?.[0]?.toUpperCase()
                       )}

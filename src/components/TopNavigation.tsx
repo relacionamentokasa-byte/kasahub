@@ -271,7 +271,7 @@ export function TopNavigation() {
                 </div>
                 <div className="size-7 rounded-full bg-amber-500/20 ring-1 ring-amber-500/40 flex items-center justify-center overflow-hidden transition-transform group-active:scale-95 shrink-0">
                   {profile?.avatar_url ? (
-                    <StorageImage src={profile.avatar_url} alt="" className="size-full object-cover" />
+                    <StorageImage thumbWidth={160} src={profile.avatar_url} alt="" className="size-full object-cover" />
                   ) : (
                     <span className="text-[11px] font-mono-kasa font-bold text-amber-400">{initials}</span>
                   )}

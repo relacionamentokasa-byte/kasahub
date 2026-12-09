@@ -41,6 +41,9 @@ interface Props {
   aspectClass?: string;
 }
 
+/** Prévias de PDF já desenhadas nesta sessão (url → imagem). */
+const pdfPreviewCache = new Map<string, string>();
+
 /**
  * Real thumbnail renderer:
  * - Image → <img>
@@ -51,10 +54,34 @@ export function FileThumbnail({ url, fileName, fileType, className, aspectClass 
   const kind = getFileKind(fileName, fileType);
   const meta = KIND_META[kind];
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const boxRef = useRef<HTMLDivElement | null>(null);
   const [pdfState, setPdfState] = useState<"idle" | "loading" | "ok" | "err">("idle");
+  const [visible, setVisible] = useState(false);
+  const pdfPreview = kind === "pdf" && url ? pdfPreviewCache.get(url) : undefined;
+
+  // Só processa o PDF quando o cartão aparece na tela (evita travar listas grandes).
+  useEffect(() => {
+    if (kind !== "pdf" || visible) return;
+    const el = boxRef.current;
+    if (!el || typeof IntersectionObserver === "undefined") {
+      setVisible(true);
+      return;
+    }
+    const io = new IntersectionObserver(
+      (entries) => {
+        if (entries.some((e) => e.isIntersecting)) {
+          setVisible(true);
+          io.disconnect();
+        }
+      },
+      { rootMargin: "200px" },
+    );
+    io.observe(el);
+    return () => io.disconnect();
+  }, [kind, visible]);
 
   useEffect(() => {
-    if (kind !== "pdf") return;
+    if (kind !== "pdf" || !visible || pdfPreview) return;
     if (!url) {
       setPdfState("err");
       return;
@@ -80,23 +107,35 @@ export function FileThumbnail({ url, fileName, fileType, className, aspectClass 
         const ctx = canvas.getContext("2d");
         if (!ctx) return;
         await page.render({ canvasContext: ctx, viewport: v2 }).promise;
+        if (url) {
+          try {
+            pdfPreviewCache.set(url, canvas.toDataURL("image/webp", 0.85));
+          } catch {
+            /* canvas bloqueado: segue sem cache */
+          }
+        }
+        void doc.destroy?.();
         if (!cancelled) setPdfState("ok");
       } catch {
         if (!cancelled) setPdfState("err");
       }
     })();
     return () => { cancelled = true; };
-  }, [url, kind]);
+  }, [url, kind, visible, pdfPreview]);
 
   const ext = (fileName.split(".").pop() || meta.label).toUpperCase().slice(0, 4);
 
   return (
-    <div className={cn("relative overflow-hidden rounded-lg bg-surface ring-1 ring-border", aspectClass, className)}>
+    <div ref={boxRef} className={cn("relative overflow-hidden rounded-lg bg-surface ring-1 ring-border", aspectClass, className)}>
       {kind === "image" && (
-        <img src={url} alt={fileName} className="absolute inset-0 w-full h-full object-cover" loading="lazy" />
+        <img src={url} alt={fileName} className="absolute inset-0 w-full h-full object-cover" loading="lazy" decoding="async" />
       )}
 
-      {kind === "pdf" && (
+      {kind === "pdf" && pdfPreview && (
+        <img src={pdfPreview} alt={fileName} className="absolute inset-0 w-full h-full object-contain bg-white" />
+      )}
+
+      {kind === "pdf" && !pdfPreview && (
         <>
           <div className={cn("absolute inset-0 bg-gradient-to-br", meta.bg)} />
           <canvas

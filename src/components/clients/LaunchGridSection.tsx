@@ -270,7 +270,7 @@ function TableView({
               <TableRow key={p.id} className="cursor-pointer hover:bg-muted/40" onClick={() => onOpen(p)}>
                 <TableCell>
                   {p.image_url ? (
-                    <StorageImage src={p.image_url} alt="" className="size-10 rounded object-cover" />
+                    <StorageImage thumbWidth={480} src={p.image_url} alt="" className="size-10 rounded object-cover" />
                   ) : (
                     <div className="size-10 rounded bg-muted flex items-center justify-center">
                       <ImageIcon className="size-4 text-foreground/30" />
@@ -375,7 +375,7 @@ function KanbanView({
                   onClick={() => onOpen(p)}
                 >
                   {p.image_url && (
-                    <StorageImage src={p.image_url} alt="" className="w-full h-24 object-cover rounded mb-2" />
+                    <StorageImage thumbWidth={480} src={p.image_url} alt="" className="w-full h-24 object-cover rounded mb-2" />
                   )}
                   <div className="font-medium text-sm leading-tight">{p.name}</div>
                   {p.due_date && (
@@ -430,7 +430,7 @@ function GalleryView({
           >
             <div className="aspect-square bg-muted relative">
               {p.image_url ? (
-                <StorageImage src={p.image_url} alt="" className="w-full h-full object-cover" />
+                <StorageImage thumbWidth={480} src={p.image_url} alt="" className="w-full h-full object-cover" />
               ) : (
                 <div className="w-full h-full flex items-center justify-center">
                   <ImageIcon className="size-10 text-foreground/20" />
@@ -599,7 +599,7 @@ function MultiImageUploader({
       <div className="mt-1 flex flex-wrap gap-2">
         {current.map((url, i) => (
           <div key={i} className="relative group size-20 rounded-md bg-muted overflow-hidden border border-border">
-            <StorageImage src={url} alt="" className="w-full h-full object-cover" />
+            <StorageImage thumbWidth={640} src={url} alt="" className="w-full h-full object-cover" />
             <button
               type="button"
               onClick={() => onChange(current.filter((_, j) => j !== i))}
@@ -800,7 +800,7 @@ function ProductSheet({
                 <Label className="text-xs">Capa</Label>
                 <div className="mt-1 size-24 rounded-lg bg-muted overflow-hidden flex items-center justify-center">
                   {imageUrl ? (
-                    <StorageImage src={imageUrl} alt="" className="w-full h-full object-cover" />
+                    <StorageImage thumbWidth={640} src={imageUrl} alt="" className="w-full h-full object-cover" />
                   ) : (
                     <ImageIcon className="size-8 text-foreground/30" />
                   )}
