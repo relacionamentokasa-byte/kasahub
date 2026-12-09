@@ -16,7 +16,7 @@ export const Route = createFileRoute("/_authenticated")({
   ssr: false,
   beforeLoad: async ({ location }) => {
     // Explicitly allow public routes if for some reason they hit this layout
-    const publicPrefixes = ["/p/", "/proposta/", "/proposal/", "/approve/", "/dme/", "/auth", "/api/public/", "/lovable/"];
+    const publicPrefixes = ["/p/", "/proposta/", "/proposal/", "/approve/", "/dme/", "/auth", "/api/public/", "/lovable/", "/job-compartilhado/"];
     if (publicPrefixes.some(prefix => location.pathname.startsWith(prefix))) {
       return;
     }

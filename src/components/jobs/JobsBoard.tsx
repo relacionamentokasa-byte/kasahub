@@ -41,6 +41,7 @@ import {
   ChevronDown,
   ChevronUp,
   Compass,
+  Briefcase,
 } from "lucide-react";
 import { format } from "date-fns";
 import {
@@ -58,6 +59,7 @@ import {
   type JobStage,
 } from "@/lib/ops-api";
 import { fetchProfiles } from "@/lib/profile-api";
+import { fetchPartners, type Partner } from "@/lib/partners-api";
 import { cn } from "@/lib/utils";
 
 import { Button } from "@/components/ui/button";
@@ -88,6 +90,35 @@ function parseJobDueDate(dueDate: string) {
 
 function formatJobDueDate(dueDate: string) {
   return format(parseJobDueDate(dueDate), "dd/MM/yyyy");
+}
+
+function FreelancerBadge({ freelancer }: { freelancer: Partner | null | undefined }) {
+  if (!freelancer) return null;
+
+  const initials = freelancer.name
+    .trim()
+    .split(/\s+/)
+    .slice(0, 2)
+    .map((part) => part.charAt(0))
+    .join("")
+    .toUpperCase();
+
+  return (
+    <div
+      className="inline-flex min-w-0 items-center gap-1.5 shrink-0 text-primary"
+      title={`Freelancer da etapa: ${freelancer.name}`}
+    >
+      <Avatar className="size-4 shrink-0 border border-primary/40 bg-primary/10 ring-1 ring-primary/15">
+        {freelancer.photo_url ? <AvatarImage src={freelancer.photo_url} /> : null}
+        <AvatarFallback className="text-[7px] font-mono-kasa font-medium text-primary">
+          {initials || <Briefcase className="size-2.5" />}
+        </AvatarFallback>
+      </Avatar>
+      <span className="truncate max-w-[100px] text-[10px] font-medium">
+        {freelancer.name.split(/\s+/)[0]}
+      </span>
+    </div>
+  );
 }
 
 export function JobsBoard({
@@ -152,6 +183,10 @@ export function JobsBoard({
     error: jobsError,
   } = useQuery({ queryKey, queryFn: () => fetchJobs(filters) });
   const { data: profiles = [] } = useQuery({ queryKey: ["profiles"], queryFn: fetchProfiles });
+  const { data: freelancers = [] } = useQuery<Partner[]>({
+    queryKey: ["partners", "freelancer"],
+    queryFn: () => fetchPartners("freelancer"),
+  });
   const { data: clients = [] } = useQuery({ queryKey: ["clients-filter"], queryFn: fetchClients });
 
   useEffect(() => {
@@ -169,6 +204,7 @@ export function JobsBoard({
         (payload) => {
           console.log("Mudança em tempo real detectada em checklist:", payload);
           qc.invalidateQueries({ queryKey: ["jobs"] }); // Refetch jobs para atualizar progresso visual
+          qc.invalidateQueries({ queryKey: ["all-job-checklists"] });
         },
       )
       .on(
@@ -213,7 +249,7 @@ export function JobsBoard({
       if (jobIds.length === 0) return [];
       const { data, error } = await supabase
         .from("job_checklist")
-        .select("id, job_id, done, order_index, responsible_id")
+        .select("id, job_id, done, order_index, responsible_id, partner_id")
         .in("job_id", jobIds)
         .order("order_index", { ascending: true });
       if (error) throw error;
@@ -222,14 +258,16 @@ export function JobsBoard({
     enabled: jobIds.length > 0,
   });
 
-  const { nextResponsibleMap, teamFromChecklistMap } = useMemo(() => {
+  const { nextResponsibleMap, nextFreelancerMap, teamFromChecklistMap } = useMemo(() => {
     const nextResp = new Map<string, string>();
+    const nextFreelancer = new Map<string, string>();
     const teamMap = new Map<string, string[]>();
+    const seenPendingJobs = new Set<string>();
 
     for (const item of allChecklists) {
       if (!item.job_id) continue;
 
-      // Equipe envolvida no checklist
+      // Equipe interna envolvida no checklist
       if (item.responsible_id) {
         const existing = teamMap.get(item.job_id) || [];
         if (!existing.includes(item.responsible_id)) {
@@ -238,15 +276,30 @@ export function JobsBoard({
         }
       }
 
-      // Responsável pela próxima etapa pendente ("em ação")
-      if (!item.done && item.responsible_id && !nextResp.has(item.job_id)) {
-        nextResp.set(item.job_id, item.responsible_id);
+      // Responsáveis da primeira etapa pendente (interno e freelancer)
+      if (!item.done && !seenPendingJobs.has(item.job_id)) {
+        seenPendingJobs.add(item.job_id);
+        if (item.responsible_id) nextResp.set(item.job_id, item.responsible_id);
+        if (item.partner_id) nextFreelancer.set(item.job_id, item.partner_id);
       }
     }
 
-    return { nextResponsibleMap: nextResp, teamFromChecklistMap: teamMap };
+    return {
+      nextResponsibleMap: nextResp,
+      nextFreelancerMap: nextFreelancer,
+      teamFromChecklistMap: teamMap,
+    };
   }, [allChecklists]);
 
+  const freelancerById = useMemo(
+    () => new Map(freelancers.map((partner) => [partner.id, partner])),
+    [freelancers],
+  );
+
+  const nextFreelancerForJob = (jobId: string) => {
+    const partnerId = nextFreelancerMap.get(jobId);
+    return partnerId ? freelancerById.get(partnerId) ?? null : null;
+  };
   const [activeId, setActiveId] = useState<string | null>(null);
   const [openId, setOpenId] = useState<string | null>(initialOpenId ?? null);
   const [focusedId, setFocusedId] = useState<string | null>(null);
@@ -937,6 +990,8 @@ export function JobsBoard({
                         job={j}
                         profiles={profiles}
                         nextResponsibleMap={nextResponsibleMap}
+                        nextFreelancerMap={nextFreelancerMap}
+                        freelancers={freelancers}
                         onClick={() => {
                           setFocusedId(j.id);
                           setOpenId(j.id);
@@ -955,6 +1010,8 @@ export function JobsBoard({
                   job={activeJob}
                   profiles={profiles}
                   nextResponsibleMap={nextResponsibleMap}
+                  nextFreelancerMap={nextFreelancerMap}
+                  freelancers={freelancers}
                   dragging
                 />
               ) : null}
@@ -978,6 +1035,7 @@ export function JobsBoard({
                 const ballPerson = ballPersonId
                   ? profiles.find((p) => p.id === ballPersonId)
                   : null;
+                const freelancer = nextFreelancerForJob(j.id);
                 const isDone = !!j.done_at || j.status === "done";
                 const progress = (j as any).progress_percentage || 0;
                 const totalSteps = (j as any).total_steps || 0;
@@ -1107,7 +1165,10 @@ export function JobsBoard({
                         )}
 
                         {ballPerson && ballPersonId !== mainRespId && (
-                          <div className="flex items-center gap-1 shrink-0">
+                          <div
+                            className="flex items-center gap-1 shrink-0"
+                            title={`Etapa atual com: ${ballPerson.display_name || ballPerson.full_name}`}
+                          >
                             <span className="text-[9px] text-muted-foreground/40 leading-none select-none">
                               →
                             </span>
@@ -1121,6 +1182,7 @@ export function JobsBoard({
                             </Avatar>
                           </div>
                         )}
+                        <FreelancerBadge freelancer={freelancer} />
                       </div>
 
                       {/* Prazo */}
@@ -1227,6 +1289,7 @@ export function JobsBoard({
                       const ballPerson = ballPersonId
                         ? profiles.find((p) => p.id === ballPersonId)
                         : null;
+                      const freelancer = nextFreelancerForJob(j.id);
                       const isDone = !!j.done_at || j.status === "done";
                       const progress = (j as any).progress_percentage || 0;
                       const totalSteps = (j as any).total_steps || 0;
@@ -1416,6 +1479,7 @@ export function JobsBoard({
                                   </Avatar>
                                 </div>
                               )}
+                              <FreelancerBadge freelancer={freelancer} />
                             </div>
                           </td>
 
@@ -1558,6 +1622,8 @@ function JobCard({
   job,
   profiles,
   nextResponsibleMap,
+  nextFreelancerMap,
+  freelancers,
   onClick,
   queryKey,
   focused,
@@ -1565,6 +1631,8 @@ function JobCard({
   job: Job;
   profiles: any[];
   nextResponsibleMap?: Map<string, string>;
+  nextFreelancerMap?: Map<string, string>;
+  freelancers?: Partner[];
   onClick: () => void;
   queryKey: any[];
   focused?: boolean;
@@ -1617,7 +1685,13 @@ function JobCard({
         onClick={() => !isOptimistic && onClick()}
         className={isOptimistic ? "cursor-wait" : "cursor-grab active:cursor-grabbing"}
       >
-        <JobCardInner job={job} profiles={profiles} nextResponsibleMap={nextResponsibleMap} />
+        <JobCardInner
+          job={job}
+          profiles={profiles}
+          nextResponsibleMap={nextResponsibleMap}
+          nextFreelancerMap={nextFreelancerMap}
+          freelancers={freelancers}
+        />
       </div>
       {!isOptimistic && (
         <div className="absolute top-1.5 right-1.5 flex items-center gap-1 opacity-0 group-hover:opacity-100 transition-opacity z-10">
@@ -1656,11 +1730,15 @@ function JobCardInner({
   job,
   profiles = [],
   nextResponsibleMap,
+  nextFreelancerMap,
+  freelancers = [],
   dragging,
 }: {
   job: Job;
   profiles?: any[];
   nextResponsibleMap?: Map<string, string>;
+  nextFreelancerMap?: Map<string, string>;
+  freelancers?: Partner[];
   dragging?: boolean;
 }) {
   const navigate = useNavigate();
@@ -1674,6 +1752,8 @@ function JobCardInner({
   const ballPersonId = nextResponsibleMap?.get(job.id);
   const ballPerson = ballPersonId ? profiles.find((p) => p.id === ballPersonId) : null;
   const ballPersonName = ballPerson?.display_name || ballPerson?.full_name;
+  const freelancerId = nextFreelancerMap?.get(job.id);
+  const freelancer = freelancers.find((partner) => partner.id === freelancerId);
 
   const deadline = useMemo(
     () =>
@@ -1889,6 +1969,7 @@ function JobCardInner({
                 </div>
               </div>
             )}
+            <FreelancerBadge freelancer={freelancer} />
           </div>
 
           <div className="flex items-center gap-1.5 shrink-0 ml-auto">

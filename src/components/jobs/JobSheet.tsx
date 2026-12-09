@@ -138,6 +138,19 @@ import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover
 import { Calendar } from "@/components/ui/calendar";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { StorageImage } from "@/components/ui/storage-image";
+import {
+  authenticatedJobShareRequest,
+  uploadSupabaseFileWithProgress,
+  type JobShare,
+  type JobUploadProgress,
+} from "@/lib/job-share-client";
+
+type InternalUploadItem = {
+  name: string;
+  status: "uploading" | "done" | "error";
+  percent: number;
+  error?: string;
+};
 
 function SortableChecklistRow({
   item,
@@ -361,6 +374,9 @@ export function JobSheet({
   const [contentFormat, setContentFormat] = useState<JobContentFormat>("other");
   const metadataInitializedRef = useRef<string | null>(null);
   const [isUploading, setIsUploading] = useState(false);
+  const [uploadItems, setUploadItems] = useState<InternalUploadItem[]>([]);
+  const [sharePartnerId, setSharePartnerId] = useState("none");
+  const [generatedShareUrl, setGeneratedShareUrl] = useState<string | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const [viewerConfig, setViewerConfig] = useState<{ url: string; name: string } | null>(null);
   const [approvalDialog, setApprovalDialog] = useState<{ url: string; name: string } | null>(null);
@@ -579,6 +595,21 @@ export function JobSheet({
     enabled: !!job,
   });
 
+  const { data: jobShare, isFetching: isFetchingJobShare } = useQuery<JobShare | null>({
+    queryKey: ["job-share", job?.id],
+    queryFn: async () => {
+      const response = await authenticatedJobShareRequest(`/api/job-share/${job!.id}`);
+      if (!response.ok) throw new Error("Não foi possível carregar o link do job.");
+      const payload = (await response.json()) as { share: JobShare | null };
+      return payload.share;
+    },
+    enabled: !!job,
+  });
+
+  useEffect(() => {
+    setSharePartnerId(jobShare?.partner_id ?? "none");
+  }, [jobShare?.partner_id]);
+
   const { data: approvalItems = [] } = useQuery({
     queryKey: ["job-approval-items", job?.id],
     queryFn: () => listJobApprovalItems(job!.id),
@@ -754,40 +785,66 @@ export function JobSheet({
     [contentFormat, job, linkedEditorialPost, socialNetwork, updateMut],
   );
 
+  const updateUploadItem = (index: number, patch: Partial<InternalUploadItem>) => {
+    setUploadItems((current) =>
+      current.map((item, itemIndex) => (itemIndex === index ? { ...item, ...patch } : item)),
+    );
+  };
+
   const uploadFiles = async (files: File[]) => {
-    if (!job || files.length === 0) return;
+    if (!job || files.length === 0 || isUploading) return;
+
+    setIsUploading(true);
+    setUploadItems(
+      files.map((file) => ({
+        name: file.name,
+        status: "uploading",
+        percent: 0,
+      })),
+    );
+    let firstImageUrl: string | null = null;
+    let uploadedCount = 0;
+
     try {
-      setIsUploading(true);
-      let firstImageUrl: string | null = null;
+      for (const [index, file] of files.entries()) {
+        try {
+          const fileExt = file.name.split(".").pop()?.toLowerCase() || "bin";
+          const filePath = `${job.id}/${crypto.randomUUID()}.${fileExt}`;
 
-      for (const file of files) {
-        const fileExt = file.name.split(".").pop();
-        const filePath = `${job.id}/${Math.random()}.${fileExt}`;
+          await uploadSupabaseFileWithProgress(
+            "job-attachments",
+            filePath,
+            file,
+            (progress: JobUploadProgress) => updateUploadItem(index, { percent: progress.percent }),
+          );
 
-        const { error: uploadError } = await supabase.storage
-          .from("job-attachments")
-          .upload(filePath, file);
+          const {
+            data: { publicUrl },
+          } = supabase.storage.from("job-attachments").getPublicUrl(filePath);
 
-        if (uploadError) throw uploadError;
+          await addJobAttachment({
+            job_id: job.id,
+            file_name: file.name,
+            file_url: publicUrl,
+            file_type: file.type,
+            file_size: file.size,
+          });
 
-        const {
-          data: { publicUrl },
-        } = supabase.storage.from("job-attachments").getPublicUrl(filePath);
-
-        await addJobAttachment({
-          job_id: job.id,
-          file_name: file.name,
-          file_url: publicUrl,
-          file_type: file.type,
-          file_size: file.size,
-        });
-
-        if (
-          !firstImageUrl &&
-          (file.type.startsWith("image/") ||
-            ["jpg", "jpeg", "png", "webp", "gif"].includes((fileExt || "").toLowerCase()))
-        ) {
-          firstImageUrl = publicUrl;
+          updateUploadItem(index, { status: "done", percent: 100 });
+          uploadedCount += 1;
+          if (
+            !firstImageUrl &&
+            (file.type.startsWith("image/") ||
+              ["jpg", "jpeg", "png", "webp", "gif"].includes(fileExt))
+          ) {
+            firstImageUrl = publicUrl;
+          }
+          qc.invalidateQueries({ queryKey: ["job-attachments", job.id] });
+        } catch (error) {
+          updateUploadItem(index, {
+            status: "error",
+            error: error instanceof Error ? error.message : "Falha no envio",
+          });
         }
       }
 
@@ -807,12 +864,13 @@ export function JobSheet({
         qc.invalidateQueries({ queryKey: ["jobs"] });
       }
 
-      qc.invalidateQueries({ queryKey: ["job-attachments", job.id] });
-      toast.success(
-        files.length > 1 ? `${files.length} arquivos enviados!` : "Arquivo enviado com sucesso!",
-      );
-    } catch (error: any) {
-      toast.error("Erro no upload: " + error.message);
+      if (uploadedCount === files.length) {
+        toast.success(files.length > 1 ? `${files.length} arquivos enviados!` : "Arquivo enviado com sucesso!");
+      } else if (uploadedCount > 0) {
+        toast.warning(`${uploadedCount} de ${files.length} arquivos foram enviados.`);
+      } else {
+        toast.error("Nenhum arquivo foi enviado.");
+      }
     } finally {
       setIsUploading(false);
       if (fileInputRef.current) fileInputRef.current.value = "";
@@ -822,6 +880,74 @@ export function JobSheet({
   const handleFileUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const files = Array.from(e.target.files ?? []);
     await uploadFiles(files);
+  };
+
+  const createJobShare = async () => {
+    if (!job) return;
+    try {
+      const response = await authenticatedJobShareRequest(`/api/job-share/${job.id}`, {
+        method: "POST",
+        body: JSON.stringify({
+          action: "create",
+          partner_id: sharePartnerId === "none" ? null : sharePartnerId,
+        }),
+      });
+      const payload = (await response.json()) as { share?: JobShare; error?: string };
+      if (!response.ok || !payload.share) throw new Error(payload.error || "Não foi possível gerar o link.");
+      const share = payload.share;
+      qc.setQueryData(["job-share", job.id], share);
+      if (share.share_url) {
+        setGeneratedShareUrl(share.share_url);
+        await navigator.clipboard.writeText(share.share_url);
+        toast.success("Link gerado e copiado.");
+      }
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "Não foi possível gerar o link.");
+    }
+  };
+
+  const revokeJobShare = async () => {
+    if (!jobShare || !job) return;
+    if (!confirm("Revogar o link atual? O freelancer não conseguirá mais abrir este job.")) return;
+    try {
+      const response = await authenticatedJobShareRequest(`/api/job-share/${job.id}`, {
+        method: "POST",
+        body: JSON.stringify({ action: "revoke", share_id: jobShare.id }),
+      });
+      if (!response.ok) throw new Error("Não foi possível revogar o link.");
+      qc.setQueryData(["job-share", job.id], null);
+      setGeneratedShareUrl(null);
+      toast.success("Link revogado.");
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "Não foi possível revogar o link.");
+    }
+  };
+
+  const copyJobShare = async () => {
+    const shareUrl = generatedShareUrl || jobShare?.share_url;
+    if (!shareUrl) {
+      toast.info("Gere um novo link para copiá-lo novamente.");
+      return;
+    }
+    await navigator.clipboard.writeText(shareUrl);
+    toast.success("Link copiado.");
+  };
+
+  const regenerateJobShare = async () => {
+    if (!jobShare || !job) return;
+    if (!confirm("Gerar outro link? O link atual deixará de funcionar.")) return;
+    try {
+      const revokeResponse = await authenticatedJobShareRequest(`/api/job-share/${job.id}`, {
+        method: "POST",
+        body: JSON.stringify({ action: "revoke", share_id: jobShare.id }),
+      });
+      if (!revokeResponse.ok) throw new Error("Não foi possível revogar o link atual.");
+      qc.setQueryData(["job-share", job.id], null);
+      setGeneratedShareUrl(null);
+      await createJobShare();
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "Não foi possível gerar outro link.");
+    }
   };
 
   // Suporte a colar imagem (Ctrl+V) dentro do JobSheet
@@ -1241,6 +1367,7 @@ export function JobSheet({
                               onUpdate={async (id, patch) => {
                                 await updateChecklistItem(id, patch);
                                 qc.invalidateQueries({ queryKey: ["job-checklist", job.id] });
+                                qc.invalidateQueries({ queryKey: ["all-job-checklists"] });
                               }}
                               onUpdateDueDate={handleUpdateChecklistDueDate}
                             />
@@ -1286,18 +1413,49 @@ export function JobSheet({
                         variant="ghost"
                         size="sm"
                         onClick={() => fileInputRef.current?.click()}
+                        disabled={isUploading}
                         className="h-7 px-2 text-xs font-mono-kasa text-muted-foreground hover:text-foreground"
                       >
-                        <FileUp className="size-3.5 mr-1" /> Upload
+                        {isUploading ? <Loader2 className="size-3.5 mr-1 animate-spin" /> : <FileUp className="size-3.5 mr-1" />}
+                        {isUploading ? "Enviando…" : "Upload"}
                       </Button>
                       <input
                         type="file"
                         ref={fileInputRef}
                         className="hidden"
                         multiple
+                        disabled={isUploading}
                         onChange={handleFileUpload}
                       />
                     </div>
+
+                    {uploadItems.length > 0 && (
+                      <div className="space-y-2 rounded-md border border-border/60 bg-muted/20 p-3">
+                        <div className="flex items-center justify-between text-[10px] font-mono-kasa uppercase tracking-wider text-muted-foreground">
+                          <span>{isUploading ? "Upload em andamento" : "Último upload"}</span>
+                          <span>{uploadItems.filter((item) => item.status === "done").length}/{uploadItems.length}</span>
+                        </div>
+                        {uploadItems.map((item, index) => (
+                          <div key={`${item.name}-${index}`} className="space-y-1.5">
+                            <div className="flex items-center gap-2 text-xs">
+                              {item.status === "uploading" ? (
+                                <Loader2 className="size-3.5 shrink-0 animate-spin text-primary" />
+                              ) : item.status === "done" ? (
+                                <Check className="size-3.5 shrink-0 text-emerald-600" />
+                              ) : (
+                                <AlertCircle className="size-3.5 shrink-0 text-destructive" />
+                              )}
+                              <span className="min-w-0 flex-1 truncate">{item.name}</span>
+                              <span className="shrink-0 font-mono-kasa text-muted-foreground">
+                                {item.status === "error" ? "Erro" : `${item.percent}%`}
+                              </span>
+                            </div>
+                            {item.status !== "error" && <Progress value={item.percent} className="h-1.5" />}
+                            {item.error && <p className="pl-5 text-[11px] text-destructive">{item.error}</p>}
+                          </div>
+                        ))}
+                      </div>
+                    )}
 
                     {attachments.length > 0 && (
                       <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5">
@@ -1560,6 +1718,60 @@ export function JobSheet({
                           </span>
                         </label>
                       </div>
+                    )}
+                  </div>
+
+                  <div className="space-y-3 rounded-lg border border-primary/20 bg-primary/5 p-3">
+                    <div className="flex items-center justify-between gap-2">
+                      <div className="flex items-center gap-1.5">
+                        <ExternalLink className="size-3.5 text-primary" />
+                        <span className="text-[11px] font-semibold text-foreground">Enviar para freelancer</span>
+                      </div>
+                      {jobShare && <span className="text-[10px] text-emerald-600">Link ativo</span>}
+                    </div>
+                    <p className="text-[11px] leading-relaxed text-muted-foreground">
+                      O acesso mostra somente este job e permite o envio de materiais.
+                    </p>
+                    <div className="space-y-1">
+                      <Label className="text-[10px] text-muted-foreground">Freelancer (opcional)</Label>
+                      <Select value={sharePartnerId} onValueChange={setSharePartnerId} disabled={!!jobShare}>
+                        <SelectTrigger className="h-8 bg-card text-xs">
+                          <SelectValue placeholder="Selecionar freelancer" />
+                        </SelectTrigger>
+                        <SelectContent>
+                          <SelectItem value="none" className="text-xs">Sem freelancer específico</SelectItem>
+                          {freelancers.map((partner) => (
+                            <SelectItem key={partner.id} value={partner.id} className="text-xs">
+                              {partner.name}
+                            </SelectItem>
+                          ))}
+                        </SelectContent>
+                      </Select>
+                    </div>
+                    {jobShare ? (
+                      <div className="space-y-2">
+                        <div className="rounded-md border border-border/60 bg-card px-2.5 py-2">
+                          <p className="truncate text-[10px] font-mono-kasa text-muted-foreground">
+                            Link ativo até {format(new Date(jobShare.expires_at), "dd/MM/yyyy")}
+                          </p>
+                        </div>
+                        <div className="flex gap-2">
+                          <Button type="button" size="sm" variant="outline" onClick={() => void copyJobShare()} className="h-7 flex-1 px-2 text-[11px]">
+                            <Copy className="mr-1 size-3" /> Copiar link
+                          </Button>
+                          <Button type="button" size="sm" variant="ghost" onClick={() => void revokeJobShare()} className="h-7 px-2 text-[11px] text-destructive hover:text-destructive">
+                            <X className="mr-1 size-3" /> Revogar
+                          </Button>
+                        </div>
+                        <Button type="button" size="sm" variant="ghost" onClick={() => void regenerateJobShare()} className="h-7 w-full px-2 text-[11px] text-muted-foreground">
+                          Gerar outro link
+                        </Button>
+                      </div>
+                    ) : (
+                      <Button type="button" size="sm" onClick={() => void createJobShare()} disabled={isFetchingJobShare} className="h-8 w-full gap-1.5 text-xs">
+                        {isFetchingJobShare ? <Loader2 className="size-3.5 animate-spin" /> : <ExternalLink className="size-3.5" />}
+                        Gerar link do job
+                      </Button>
                     )}
                   </div>
 

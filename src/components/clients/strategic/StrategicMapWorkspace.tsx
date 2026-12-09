@@ -142,6 +142,7 @@ export function StrategicMapWorkspace({ clientId, onClientChange }: WorkspacePro
   const queryClient = useQueryClient();
   const [clientSearch, setClientSearch] = useState("");
   const [monthlyFocus, setMonthlyFocus] = useState<MonthlyFocus | null>(null);
+  const [selectedYear, setSelectedYear] = useState<number | null>(null);
 
   const focusMonthlyAction = (nodeId: string, planningMonth: string) => {
     setMonthlyFocus({ nodeId, planningMonth });
@@ -236,6 +237,17 @@ export function StrategicMapWorkspace({ clientId, onClientChange }: WorkspacePro
   const directions = nodes.filter((node) => node.type === "direction");
   const currentYear = new Date().getFullYear();
   const actionYear = planningMonth(actions[0] ?? ({} as StrategicNode))?.slice(0, 4) ?? String(currentYear);
+  const availableYears = useMemo(() => {
+    const years = new Set<number>([currentYear, currentYear + 1, Number(actionYear)]);
+    actions.forEach((node) => {
+      planningMonths(node).forEach((month) => years.add(Number(month.slice(0, 4))));
+    });
+    actionJobs.forEach((execution) => years.add(Number(execution.planning_month.slice(0, 4))));
+    return Array.from(years).filter(Number.isFinite).sort((a, b) => a - b);
+  }, [actionJobs, actionYear, actions, currentYear]);
+  const year = selectedYear && availableYears.includes(selectedYear)
+    ? selectedYear
+    : Number(actionYear);
 
   if (!clientId) {
     return (
@@ -308,7 +320,6 @@ export function StrategicMapWorkspace({ clientId, onClientChange }: WorkspacePro
     );
   }
 
-  const year = Number(actionYear);
   const currentMonth = new Date().getFullYear() === year ? new Date().getMonth() + 1 : null;
   return (
     <div className="min-h-[calc(100vh-7rem)] space-y-5 px-4 py-5 sm:px-6 lg:px-10">
@@ -329,7 +340,7 @@ export function StrategicMapWorkspace({ clientId, onClientChange }: WorkspacePro
       </div>
 
       <section className="rounded-xl border border-border/70 bg-card p-4 shadow-sm sm:p-5">
-        <div className="mb-5 flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between"><div><div className="flex items-center gap-2"><CalendarDays className="size-4 text-primary" /><h2 className="font-display text-xl font-semibold">Roadmap estratégico</h2><Badge variant="outline">{year}</Badge></div><p className="mt-1 max-w-2xl text-xs text-muted-foreground">A duração mostra a intenção. Cada ponto abaixo mostra o que foi ou não executado naquele mês.</p></div><ClientPicker clients={clients} selectedClient={selectedClient} onChange={onClientChange} /></div>
+        <div className="mb-5 flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between"><div><div className="flex flex-wrap items-center gap-2"><CalendarDays className="size-4 text-primary" /><h2 className="font-display text-xl font-semibold">Roadmap estratégico</h2><label className="sr-only" htmlFor="strategic-roadmap-year">Ano do roadmap</label><select id="strategic-roadmap-year" value={year} onChange={(event) => setSelectedYear(Number(event.target.value))} className="h-8 rounded-md border border-border/70 bg-background px-2 text-sm font-medium text-foreground shadow-sm outline-none transition-colors focus:border-primary focus:ring-2 focus:ring-primary/20">{availableYears.map((availableYear) => <option key={availableYear} value={availableYear}>{availableYear}</option>)}</select></div><p className="mt-1 max-w-2xl text-xs text-muted-foreground">Escolha o ano para acompanhar os 12 meses do roadmap. Trocar a visão não altera os períodos já planejados.</p></div><ClientPicker clients={clients} selectedClient={selectedClient} onChange={onClientChange} /></div>
         <div className="overflow-x-auto pb-3">
           <div className="min-w-[2100px]">
             <div className="grid grid-cols-[260px_repeat(12,minmax(150px,1fr))] gap-x-2 border-b border-border/60 pb-2">
