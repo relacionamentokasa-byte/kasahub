@@ -249,7 +249,7 @@ export function JobsBoard({
       if (jobIds.length === 0) return [];
       const { data, error } = await supabase
         .from("job_checklist")
-        .select("id, job_id, done, order_index, responsible_id, partner_id")
+        .select("*")
         .in("job_id", jobIds)
         .order("order_index", { ascending: true });
       if (error) throw error;
@@ -280,7 +280,10 @@ export function JobsBoard({
       if (!item.done && !seenPendingJobs.has(item.job_id)) {
         seenPendingJobs.add(item.job_id);
         if (item.responsible_id) nextResp.set(item.job_id, item.responsible_id);
-        if (item.partner_id) nextFreelancer.set(item.job_id, item.partner_id);
+        // Older databases do not yet have a checklist partner column.
+        if ("partner_id" in item && typeof item.partner_id === "string") {
+          nextFreelancer.set(item.job_id, item.partner_id);
+        }
       }
     }
 

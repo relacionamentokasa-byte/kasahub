@@ -71,6 +71,13 @@
       "when": 1796764494134,
       "tag": "0009_add_strategic_calendars",
       "breakpoints": true
+    },
+    {
+      "idx": 10,
+      "version": "7",
+      "when": 1796849402273,
+      "tag": "0010_create_job_share_links",
+      "breakpoints": true
     }
   ]
 }

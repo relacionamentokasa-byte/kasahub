@@ -1919,6 +1919,8 @@ export type Database = {
           file_url: string
           id: string
           job_id: string
+          share_link_id: string | null
+          uploaded_by_partner_id: string | null
           user_id: string | null
         }
         ComputedFields: never
@@ -1931,6 +1933,8 @@ export type Database = {
           file_url: string
           id?: string
           job_id: string
+          share_link_id?: string | null
+          uploaded_by_partner_id?: string | null
           user_id?: string | null
         }
         Update: {
@@ -1942,6 +1946,8 @@ export type Database = {
           file_url?: string
           id?: string
           job_id?: string
+          share_link_id?: string | null
+          uploaded_by_partner_id?: string | null
           user_id?: string | null
         }
         Relationships: [
@@ -1950,6 +1956,20 @@ export type Database = {
             columns: ["job_id"]
             isOneToOne: false
             referencedRelation: "jobs"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "job_attachments_share_link_id_fkey"
+            columns: ["share_link_id"]
+            isOneToOne: false
+            referencedRelation: "job_share_links"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "job_attachments_uploaded_by_partner_id_fkey"
+            columns: ["uploaded_by_partner_id"]
+            isOneToOne: false
+            referencedRelation: "partners"
             referencedColumns: ["id"]
           },
         ]
@@ -2092,6 +2112,58 @@ export type Database = {
             columns: ["job_id"]
             isOneToOne: false
             referencedRelation: "jobs"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      job_share_links: {
+        Row: {
+          created_at: string
+          created_by: string | null
+          expires_at: string
+          id: string
+          job_id: string
+          last_accessed_at: string | null
+          partner_id: string | null
+          revoked_at: string | null
+          token_hash: string
+        }
+        ComputedFields: never
+        Insert: {
+          created_at?: string
+          created_by?: string | null
+          expires_at?: string
+          id?: string
+          job_id: string
+          last_accessed_at?: string | null
+          partner_id?: string | null
+          revoked_at?: string | null
+          token_hash: string
+        }
+        Update: {
+          created_at?: string
+          created_by?: string | null
+          expires_at?: string
+          id?: string
+          job_id?: string
+          last_accessed_at?: string | null
+          partner_id?: string | null
+          revoked_at?: string | null
+          token_hash?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "job_share_links_job_id_fkey"
+            columns: ["job_id"]
+            isOneToOne: false
+            referencedRelation: "jobs"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "job_share_links_partner_id_fkey"
+            columns: ["partner_id"]
+            isOneToOne: false
+            referencedRelation: "partners"
             referencedColumns: ["id"]
           },
         ]
