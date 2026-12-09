@@ -25,6 +25,7 @@ import {
   type JobShareAttachment,
   type JobUploadProgress,
 } from "@/lib/job-share-client";
+import { sanitizeJobDescription } from "@/lib/job-description";
 
 type PublicJob = {
   id: string;
@@ -204,6 +205,9 @@ function SharedJobPage() {
   const completedSteps = job.completed_steps ?? checklist.filter((item) => item.done).length;
   const totalSteps = job.total_steps ?? checklist.length;
   const progress = job.progress_percentage ?? (totalSteps ? Math.round((completedSteps / totalSteps) * 100) : 0);
+  const description = job.description?.trim() ?? "";
+  const hasFormattedDescription = /<[a-z][\s\S]*>/i.test(description);
+  const sanitizedDescription = hasFormattedDescription ? sanitizeJobDescription(description) : "";
 
   return (
     <div className="min-h-screen bg-muted/30 px-4 py-8 text-foreground sm:px-6 lg:py-12">
@@ -246,9 +250,16 @@ function SharedJobPage() {
               <h2 className="flex items-center gap-2 text-sm font-semibold">
                 <Paperclip className="size-4 text-primary" /> Orientações do job
               </h2>
-              <p className="whitespace-pre-wrap text-sm leading-6 text-muted-foreground">
-                {job.description?.trim() || "Nenhuma orientação adicional foi enviada."}
-              </p>
+              {hasFormattedDescription ? (
+                <div
+                  className="prose prose-sm dark:prose-invert max-w-none text-sm leading-6 text-muted-foreground [&_img]:my-4 [&_img]:h-auto [&_img]:max-w-full [&_img]:rounded-lg [&_img]:border [&_img]:border-border/60 [&_li]:my-1 [&_li>p]:my-0 [&_ol]:my-2 [&_p]:my-2 [&_strong]:font-semibold [&_strong]:text-foreground [&_ul]:my-2"
+                  dangerouslySetInnerHTML={{ __html: sanitizedDescription }}
+                />
+              ) : (
+                <p className="whitespace-pre-wrap text-sm leading-6 text-muted-foreground">
+                  {description || "Nenhuma orientação adicional foi enviada."}
+                </p>
+              )}
             </div>
 
             <div className="space-y-3 border-t border-border/60 pt-5">
