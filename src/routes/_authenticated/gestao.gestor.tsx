@@ -81,6 +81,15 @@ type Freelancer = {
   status: string | null;
 };
 
+type ChecklistAssignment = {
+  id: string;
+  job_id: string;
+  content: string;
+  done: boolean;
+  partner_id: string | null;
+  responsible_id: string | null;
+};
+
 type NotificationRow = {
   id: string;
   titulo: string;
@@ -182,6 +191,20 @@ function GestorPage() {
     staleTime: 5 * 60_000,
   });
 
+  const { data: creativeAssignments = [], isLoading: creativeAssignmentsLoading } = useQuery({
+    queryKey: ["manager", "creative-assignments", jobs.map((job) => job.id).join(",")],
+    enabled: jobs.length > 0,
+    queryFn: async (): Promise<ChecklistAssignment[]> => {
+      const { data, error } = await supabase
+        .from("job_checklist")
+        .select("id, job_id, content, done, partner_id, responsible_id")
+        .in("job_id", jobs.map((job) => job.id));
+      if (error) throw error;
+      return (data ?? []) as ChecklistAssignment[];
+    },
+    staleTime: 60_000,
+  });
+
   const { data: recentRecados = [] } = useQuery({
     queryKey: ["manager", "recent-recados", user?.id],
     enabled: !!user?.id,
@@ -236,27 +259,79 @@ function GestorPage() {
   const operationMembers = useMemo(() => {
     const memberIds = new Set<string>();
     jobs.forEach((job) => {
-      const id = job.main_responsible_id || job.assignee_id || job.freelancer_id;
+      const id = job.main_responsible_id || job.assignee_id;
       if (id) memberIds.add(id);
     });
     return [...memberIds].map((id) => {
       const internal = teamById.get(id);
-      const freelancer = freelancerById.get(id);
       const activeJobs = jobs.filter((job) => {
         if (job.done_at || (job.status && !activeStatuses.has(job.status))) return false;
-        return (job.main_responsible_id || job.assignee_id || job.freelancer_id) === id;
+        return (job.main_responsible_id || job.assignee_id) === id;
       });
-      const overdueJobs = metrics.overdue.filter((job) => (job.main_responsible_id || job.assignee_id || job.freelancer_id) === id);
+      const overdueJobs = metrics.overdue.filter(
+        (job) => (job.main_responsible_id || job.assignee_id) === id,
+      );
       return {
         id,
-        name: internal ? memberName(internal) : freelancer?.name || "Responsável",
-        avatarUrl: internal?.avatar_url || freelancer?.photo_url || null,
-        kind: internal ? "Interno" : "Freelancer",
+        name: internal ? memberName(internal) : "Responsável interno",
+        avatarUrl: internal?.avatar_url || null,
+        kind: "Responsável final",
         active: activeJobs.length,
         overdue: overdueJobs.length,
       };
     }).sort((a, b) => b.overdue - a.overdue || b.active - a.active);
-  }, [freelancerById, freelancers, jobs, metrics.active, metrics.overdue, teamById]);
+  }, [jobs, metrics.overdue, teamById]);
+
+  const creativeMembers = useMemo(() => {
+    const byFreelancer = new Map<string, { active: number; overdue: number; jobs: Set<string> }>();
+    const activeJobIds = new Set(
+      jobs
+        .filter((job) => !job.done_at && (!job.status || activeStatuses.has(job.status)))
+        .map((job) => job.id),
+    );
+    const overdueJobIds = new Set(metrics.overdue.map((job) => job.id));
+
+    creativeAssignments.forEach((assignment) => {
+      if (!assignment.partner_id || !activeJobIds.has(assignment.job_id)) return;
+      const current = byFreelancer.get(assignment.partner_id) ?? {
+        active: 0,
+        overdue: 0,
+        jobs: new Set<string>(),
+      };
+      if (!current.jobs.has(assignment.job_id)) {
+        current.jobs.add(assignment.job_id);
+        current.active += 1;
+        if (overdueJobIds.has(assignment.job_id)) current.overdue += 1;
+      }
+      byFreelancer.set(assignment.partner_id, current);
+    });
+
+    return [...byFreelancer.entries()]
+      .map(([id, counts]) => ({
+        id,
+        name: freelancerById.get(id)?.name || "Freelancer",
+        avatarUrl: freelancerById.get(id)?.photo_url || null,
+        kind: "Criativo",
+        active: counts.active,
+        overdue: counts.overdue,
+      }))
+      .sort((a, b) => b.overdue - a.overdue || b.active - a.active);
+  }, [creativeAssignments, freelancerById, jobs, metrics.overdue]);
+
+  const jobAssignmentsById = useMemo(() => {
+    const assignments = new Map<string, string[]>();
+    creativeAssignments.forEach((assignment) => {
+      if (!assignment.partner_id) return;
+      const name = freelancerById.get(assignment.partner_id)?.name;
+      if (!name) return;
+      const current = assignments.get(assignment.job_id) ?? [];
+      if (!current.includes(name)) current.push(name);
+      assignments.set(assignment.job_id, current);
+    });
+    return assignments;
+  }, [creativeAssignments, freelancerById]);
+
+  const isManagerLoading = jobsLoading || teamLoading || freelancersLoading || creativeAssignmentsLoading;
 
   return (
     <div className="min-h-full bg-background">
@@ -307,7 +382,7 @@ function GestorPage() {
             <Card id="atencao">
               <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-3"><CardTitle className="text-base">Minha atenção</CardTitle><Badge variant="secondary">{attentionJobs.length} itens</Badge></CardHeader>
               <CardContent>
-                {jobsLoading ? <LoadingRows /> : attentionJobs.length === 0 ? <EmptyState icon={CheckCircle2} text="Nenhum bloqueio prioritário encontrado." /> : <div className="divide-y divide-border/60">{attentionJobs.map((job) => <AttentionRow key={job.id} job={job} teamById={teamById} />)}</div>}
+                {jobsLoading ? <LoadingRows /> : attentionJobs.length === 0 ? <EmptyState icon={CheckCircle2} text="Nenhum bloqueio prioritário encontrado." /> : <div className="divide-y divide-border/60">{attentionJobs.map((job) => <AttentionRow key={job.id} job={job} teamById={teamById} creativeNames={jobAssignmentsById.get(job.id) ?? []} />)}</div>}
               </CardContent>
             </Card>
 
@@ -320,7 +395,7 @@ function GestorPage() {
           <aside className="space-y-6">
             <Card>
               <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-3"><CardTitle className="text-base">Pressão por responsável</CardTitle><Link to="/jobs" className="text-xs text-primary hover:underline">Abrir jobs</Link></CardHeader>
-              <CardContent>{jobsLoading || teamLoading || freelancersLoading ? <LoadingRows /> : operationMembers.length === 0 ? <EmptyState icon={CheckCircle2} text="Nenhum responsável com jobs ativos." /> : <div className="space-y-3">{operationMembers.slice(0, 8).map((member) => <div key={member.id} className="flex items-center gap-3"><Avatar className="size-8"><AvatarImage src={member.avatarUrl ?? undefined} /><AvatarFallback className="text-[10px]">{initials(member.name)}</AvatarFallback></Avatar><div className="min-w-0 flex-1"><div className="flex min-w-0 items-center gap-2"><p className="truncate text-sm font-medium">{member.name}</p><Badge variant="outline" className="shrink-0 px-1.5 py-0 text-[10px] font-normal">{member.kind}</Badge></div><p className="text-xs text-muted-foreground">{member.active} {member.active === 1 ? "job ativo" : "jobs ativos"}{member.overdue > 0 ? ` · ${member.overdue} atrasado${member.overdue === 1 ? "" : "s"}` : " · em dia"}</p></div><span className={`font-mono text-sm font-semibold ${member.overdue > 0 ? "text-amber-600" : "text-emerald-600"}`}>{member.overdue}</span></div>)}</div>}</CardContent>
+              <CardContent>{isManagerLoading ? <LoadingRows /> : operationMembers.length === 0 && creativeMembers.length === 0 ? <EmptyState icon={CheckCircle2} text="Nenhuma atribuição ativa encontrada." /> : <div className="space-y-5"><div><p className="mb-2 text-[11px] font-medium uppercase tracking-wide text-muted-foreground">Responsabilidade final</p><div className="space-y-3">{operationMembers.slice(0, 8).map((member) => <PressureMemberRow key={member.id} member={member} />)}</div></div>{creativeMembers.length > 0 && <div className="border-t pt-4"><p className="mb-2 text-[11px] font-medium uppercase tracking-wide text-muted-foreground">Produção criativa</p><div className="space-y-3">{creativeMembers.slice(0, 5).map((member) => <PressureMemberRow key={member.id} member={member} />)}</div></div>}</div>}</CardContent>
             </Card>
 
             <Card>
@@ -342,12 +417,16 @@ function MetricCard({ icon: Icon, label, value, tone, loading, href }: { icon: t
   return href ? <a href={href} className="block transition-transform hover:-translate-y-0.5">{content}</a> : content;
 }
 
-function AttentionRow({ job, teamById }: { job: JobRow; teamById: Map<string, TeamMember> }) {
+function PressureMemberRow({ member }: { member: { id: string; name: string; avatarUrl: string | null; kind: string; active: number; overdue: number } }) {
+  return <div className="flex items-center gap-3"><Avatar className="size-8"><AvatarImage src={member.avatarUrl ?? undefined} /><AvatarFallback className="text-[10px]">{initials(member.name)}</AvatarFallback></Avatar><div className="min-w-0 flex-1"><div className="flex min-w-0 items-center gap-2"><p className="truncate text-sm font-medium">{member.name}</p><Badge variant="outline" className="shrink-0 px-1.5 py-0 text-[10px] font-normal">{member.kind}</Badge></div><p className="text-xs text-muted-foreground">{member.active} {member.active === 1 ? "job ativo" : "jobs ativos"}{member.overdue > 0 ? ` · ${member.overdue} atrasado${member.overdue === 1 ? "" : "s"}` : " · em dia"}</p></div><span className={`font-mono text-sm font-semibold ${member.overdue > 0 ? "text-amber-600" : "text-emerald-600"}`}>{member.overdue}</span></div>;
+}
+
+function AttentionRow({ job, teamById, creativeNames = [] }: { job: JobRow; teamById: Map<string, TeamMember>; creativeNames?: string[] }) {
   const today = todayIso();
   const overdue = !!job.due_date && job.due_date < today;
   const member = teamById.get(job.main_responsible_id || job.assignee_id || "");
   const clientName = job.clients?.company || job.clients?.name || "Cliente não informado";
-  return <Link to="/jobs" search={{ jobId: job.id } as never} className="flex min-w-0 items-center gap-3 py-3 first:pt-0 last:pb-0 hover:bg-muted/30"><div className={`grid size-8 shrink-0 place-items-center rounded-lg ${overdue ? "bg-amber-500/10 text-amber-600" : "bg-muted text-muted-foreground"}`}><AlertTriangle className="size-4" /></div><div className="min-w-0 flex-1"><p className="truncate text-sm font-medium">{job.title}</p><p className="truncate text-xs text-muted-foreground">{clientName} · {job.projects?.name || "Sem projeto"}</p></div><div className="hidden shrink-0 text-right sm:block"><p className={`text-xs font-medium ${overdue ? "text-amber-600" : "text-muted-foreground"}`}>{overdue ? "Atrasado" : job.due_date === today ? "Hoje" : "Sem prazo"}</p><p className="text-[11px] text-muted-foreground">{formatDate(job.due_date)} · {memberName(member)}</p></div><ArrowRight className="size-4 shrink-0 text-muted-foreground" /></Link>;
+  return <Link to="/jobs" search={{ jobId: job.id } as never} className="flex min-w-0 items-center gap-3 py-3 first:pt-0 last:pb-0 hover:bg-muted/30"><div className={`grid size-8 shrink-0 place-items-center rounded-lg ${overdue ? "bg-amber-500/10 text-amber-600" : "bg-muted text-muted-foreground"}`}><AlertTriangle className="size-4" /></div><div className="min-w-0 flex-1"><p className="truncate text-sm font-medium">{job.title}</p><p className="truncate text-xs text-muted-foreground">{clientName} · {job.projects?.name || "Sem projeto"}</p></div><div className="hidden shrink-0 text-right sm:block"><p className={`text-xs font-medium ${overdue ? "text-amber-600" : "text-muted-foreground"}`}>{overdue ? "Atrasado" : job.due_date === today ? "Hoje" : "Sem prazo"}</p><p className="text-[11px] text-muted-foreground">{formatDate(job.due_date)} · Resp. final: {memberName(member)}{creativeNames.length > 0 ? ` · Criativo: ${creativeNames.join(", ")}` : ""}</p></div><ArrowRight className="size-4 shrink-0 text-muted-foreground" /></Link>;
 }
 
 function ProjectRow({ project }: { project: ProjectRow }) {
