@@ -50,6 +50,7 @@ type JobRow = {
   status: string | null;
   main_responsible_id: string | null;
   assignee_id: string | null;
+  freelancer_id: string | null;
   project_id: string;
   projects: { id: string; name: string } | null;
   clients: { name: string | null; company: string | null } | null;
@@ -70,6 +71,13 @@ type TeamMember = {
   full_name: string | null;
   avatar_url: string | null;
   job_title: string | null;
+  status: string | null;
+};
+
+type Freelancer = {
+  id: string;
+  name: string;
+  photo_url: string | null;
   status: string | null;
 };
 
@@ -120,7 +128,7 @@ function GestorPage() {
     queryFn: async (): Promise<JobRow[]> => {
       const { data, error } = await supabase
         .from("jobs")
-        .select("id, title, due_date, done_at, status, main_responsible_id, assignee_id, project_id, projects(id, name), clients(name, company)")
+        .select("id, title, due_date, done_at, status, main_responsible_id, assignee_id, freelancer_id, project_id, projects(id, name), clients(name, company)")
         .order("due_date", { ascending: true, nullsFirst: false })
         .limit(250);
       if (error) throw error;
@@ -154,6 +162,22 @@ function GestorPage() {
         .limit(100);
       if (error) throw error;
       return (data ?? []) as TeamMember[];
+    },
+    staleTime: 5 * 60_000,
+  });
+
+  const { data: freelancers = [], isLoading: freelancersLoading } = useQuery({
+    queryKey: ["manager", "freelancers"],
+    queryFn: async (): Promise<Freelancer[]> => {
+      const { data, error } = await supabase
+        .from("partners")
+        .select("id, name, photo_url, status")
+        .eq("type", "freelancer")
+        .eq("status", "active")
+        .order("name", { ascending: true })
+        .limit(100);
+      if (error) throw error;
+      return (data ?? []) as Freelancer[];
     },
     staleTime: 5 * 60_000,
   });
@@ -206,16 +230,33 @@ function GestorPage() {
     [metrics],
   );
 
-  const jobsByMember = useMemo(() => {
-    const counts = new Map<string, number>();
-    metrics.overdue.forEach((job) => {
-      const id = job.main_responsible_id || job.assignee_id || "unassigned";
-      counts.set(id, (counts.get(id) ?? 0) + 1);
-    });
-    return [...counts.entries()].sort((a, b) => b[1] - a[1]);
-  }, [metrics.overdue]);
-
   const teamById = useMemo(() => new Map(team.map((member) => [member.id, member])), [team]);
+  const freelancerById = useMemo(() => new Map(freelancers.map((freelancer) => [freelancer.id, freelancer])), [freelancers]);
+
+  const operationMembers = useMemo(() => {
+    const memberIds = new Set<string>();
+    jobs.forEach((job) => {
+      const id = job.main_responsible_id || job.assignee_id || job.freelancer_id;
+      if (id) memberIds.add(id);
+    });
+    return [...memberIds].map((id) => {
+      const internal = teamById.get(id);
+      const freelancer = freelancerById.get(id);
+      const activeJobs = jobs.filter((job) => {
+        if (job.done_at || (job.status && !activeStatuses.has(job.status))) return false;
+        return (job.main_responsible_id || job.assignee_id || job.freelancer_id) === id;
+      });
+      const overdueJobs = metrics.overdue.filter((job) => (job.main_responsible_id || job.assignee_id || job.freelancer_id) === id);
+      return {
+        id,
+        name: internal ? memberName(internal) : freelancer?.name || "Responsável",
+        avatarUrl: internal?.avatar_url || freelancer?.photo_url || null,
+        kind: internal ? "Interno" : "Freelancer",
+        active: activeJobs.length,
+        overdue: overdueJobs.length,
+      };
+    }).sort((a, b) => b.overdue - a.overdue || b.active - a.active);
+  }, [freelancerById, freelancers, jobs, metrics.active, metrics.overdue, teamById]);
 
   return (
     <div className="min-h-full bg-background">
@@ -279,7 +320,7 @@ function GestorPage() {
           <aside className="space-y-6">
             <Card>
               <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-3"><CardTitle className="text-base">Pressão por responsável</CardTitle><Link to="/jobs" className="text-xs text-primary hover:underline">Abrir jobs</Link></CardHeader>
-              <CardContent>{jobsLoading || teamLoading ? <LoadingRows /> : jobsByMember.length === 0 ? <EmptyState icon={CheckCircle2} text="Nenhum atraso por responsável." /> : <div className="space-y-3">{jobsByMember.slice(0, 6).map(([id, count]) => { const member = id === "unassigned" ? undefined : teamById.get(id); const name = id === "unassigned" ? "Sem responsável" : memberName(member); return <div key={id} className="flex items-center gap-3"><Avatar className="size-8"><AvatarImage src={member?.avatar_url ?? undefined} /><AvatarFallback className="text-[10px]">{initials(name)}</AvatarFallback></Avatar><div className="min-w-0 flex-1"><p className="truncate text-sm font-medium">{name}</p><p className="text-xs text-muted-foreground">{count} {count === 1 ? "job atrasado" : "jobs atrasados"}</p></div><span className="font-mono text-sm font-semibold text-amber-600">{count}</span></div>; })}</div>}</CardContent>
+              <CardContent>{jobsLoading || teamLoading || freelancersLoading ? <LoadingRows /> : operationMembers.length === 0 ? <EmptyState icon={CheckCircle2} text="Nenhum responsável com jobs ativos." /> : <div className="space-y-3">{operationMembers.slice(0, 8).map((member) => <div key={member.id} className="flex items-center gap-3"><Avatar className="size-8"><AvatarImage src={member.avatarUrl ?? undefined} /><AvatarFallback className="text-[10px]">{initials(member.name)}</AvatarFallback></Avatar><div className="min-w-0 flex-1"><div className="flex min-w-0 items-center gap-2"><p className="truncate text-sm font-medium">{member.name}</p><Badge variant="outline" className="shrink-0 px-1.5 py-0 text-[10px] font-normal">{member.kind}</Badge></div><p className="text-xs text-muted-foreground">{member.active} {member.active === 1 ? "job ativo" : "jobs ativos"}{member.overdue > 0 ? ` · ${member.overdue} atrasado${member.overdue === 1 ? "" : "s"}` : " · em dia"}</p></div><span className={`font-mono text-sm font-semibold ${member.overdue > 0 ? "text-amber-600" : "text-emerald-600"}`}>{member.overdue}</span></div>)}</div>}</CardContent>
             </Card>
 
             <Card>
