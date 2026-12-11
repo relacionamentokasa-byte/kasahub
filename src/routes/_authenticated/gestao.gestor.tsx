@@ -103,6 +103,14 @@ function todayIso() {
   return new Date().toISOString().slice(0, 10);
 }
 
+function weekEndIso() {
+  const date = new Date();
+  const day = date.getDay();
+  const daysUntilSunday = day === 0 ? 0 : 7 - day;
+  date.setDate(date.getDate() + daysUntilSunday);
+  return date.toISOString().slice(0, 10);
+}
+
 function formatDate(value: string | null) {
   if (!value) return "Sem prazo";
   return new Intl.DateTimeFormat("pt-BR", { day: "2-digit", month: "short" }).format(
@@ -135,13 +143,20 @@ function GestorPage() {
   const { data: jobs = [], isLoading: jobsLoading } = useQuery({
     queryKey: ["manager", "jobs"],
     queryFn: async (): Promise<JobRow[]> => {
-      const { data, error } = await supabase
-        .from("jobs")
-        .select("id, title, due_date, done_at, status, main_responsible_id, assignee_id, freelancer_id, project_id, projects(id, name), clients(name, company)")
-        .order("due_date", { ascending: true, nullsFirst: false })
-        .limit(250);
-      if (error) throw error;
-      return (data ?? []) as unknown as JobRow[];
+      const pageSize = 1000;
+      const rows: JobRow[] = [];
+      for (let from = 0; ; from += pageSize) {
+        const { data, error } = await supabase
+          .from("jobs")
+          .select("id, title, due_date, done_at, status, main_responsible_id, assignee_id, freelancer_id, project_id, projects(id, name), clients(name, company)")
+          .order("due_date", { ascending: true, nullsFirst: false })
+          .range(from, from + pageSize - 1);
+        if (error) throw error;
+        const page = (data ?? []) as unknown as JobRow[];
+        rows.push(...page);
+        if (page.length < pageSize) break;
+      }
+      return rows;
     },
     staleTime: 60_000,
   });
@@ -178,15 +193,21 @@ function GestorPage() {
   const { data: freelancers = [], isLoading: freelancersLoading } = useQuery({
     queryKey: ["manager", "freelancers"],
     queryFn: async (): Promise<Freelancer[]> => {
-      const { data, error } = await supabase
-        .from("partners")
-        .select("id, name, photo_url, status")
-        .eq("type", "freelancer")
-        .eq("status", "active")
-        .order("name", { ascending: true })
-        .limit(100);
-      if (error) throw error;
-      return (data ?? []) as Freelancer[];
+      const pageSize = 1000;
+      const rows: Freelancer[] = [];
+      for (let from = 0; ; from += pageSize) {
+        const { data, error } = await supabase
+          .from("partners")
+          .select("id, name, photo_url, status")
+          .eq("type", "freelancer")
+          .order("name", { ascending: true })
+          .range(from, from + pageSize - 1);
+        if (error) throw error;
+        const page = (data ?? []) as Freelancer[];
+        rows.push(...page);
+        if (page.length < pageSize) break;
+      }
+      return rows;
     },
     staleTime: 5 * 60_000,
   });
@@ -257,53 +278,82 @@ function GestorPage() {
   const freelancerById = useMemo(() => new Map(freelancers.map((freelancer) => [freelancer.id, freelancer])), [freelancers]);
 
   const operationMembers = useMemo(() => {
+    const today = todayIso();
+    const endOfWeek = weekEndIso();
     const memberIds = new Set<string>();
     jobs.forEach((job) => {
       const id = job.main_responsible_id || job.assignee_id;
       if (id) memberIds.add(id);
     });
-    return [...memberIds].map((id) => {
-      const internal = teamById.get(id);
-      const activeJobs = jobs.filter((job) => {
-        if (job.done_at || (job.status && !activeStatuses.has(job.status))) return false;
-        return (job.main_responsible_id || job.assignee_id) === id;
-      });
-      const overdueJobs = metrics.overdue.filter(
-        (job) => (job.main_responsible_id || job.assignee_id) === id,
-      );
-      return {
-        id,
-        name: internal ? memberName(internal) : "Responsável interno",
-        avatarUrl: internal?.avatar_url || null,
-        kind: "Responsável final",
-        active: activeJobs.length,
-        overdue: overdueJobs.length,
-      };
-    }).sort((a, b) => b.overdue - a.overdue || b.active - a.active);
-  }, [jobs, metrics.overdue, teamById]);
+    creativeAssignments.forEach((assignment) => {
+      if (assignment.responsible_id) memberIds.add(assignment.responsible_id);
+    });
+
+    return [...memberIds]
+      .map((id) => {
+        const internal = teamById.get(id);
+        const activeJobs = jobs.filter((job) => {
+          if (job.done_at || (job.status && !activeStatuses.has(job.status))) return false;
+          return (job.main_responsible_id || job.assignee_id) === id;
+        });
+        const overdue = activeJobs.filter((job) => !!job.due_date && job.due_date < today).length;
+        const dueThisWeek = activeJobs.filter((job) => !!job.due_date && job.due_date >= today && job.due_date <= endOfWeek).length;
+        const creativeSteps = creativeAssignments.filter(
+          (assignment) => assignment.responsible_id === id && !assignment.done,
+        ).length;
+        return {
+          id,
+          name: internal ? memberName(internal) : "Responsável interno",
+          avatarUrl: internal?.avatar_url || null,
+          kind: "Responsável final",
+          active: activeJobs.length,
+          overdue,
+          dueThisWeek,
+          creativeSteps,
+        };
+      })
+      .sort((a, b) => b.overdue - a.overdue || b.active - a.active);
+  }, [creativeAssignments, jobs, teamById]);
 
   const creativeMembers = useMemo(() => {
-    const byFreelancer = new Map<string, { active: number; overdue: number; jobs: Set<string> }>();
+    const today = todayIso();
+    const endOfWeek = weekEndIso();
+    const byFreelancer = new Map<string, { active: number; overdue: number; dueThisWeek: number; steps: number; jobs: Set<string> }>();
     const activeJobIds = new Set(
       jobs
         .filter((job) => !job.done_at && (!job.status || activeStatuses.has(job.status)))
         .map((job) => job.id),
     );
-    const overdueJobIds = new Set(metrics.overdue.map((job) => job.id));
-
-    creativeAssignments.forEach((assignment) => {
-      if (!assignment.partner_id || !activeJobIds.has(assignment.job_id)) return;
-      const current = byFreelancer.get(assignment.partner_id) ?? {
+    const addAssignment = (partnerId: string, jobId: string) => {
+      if (!activeJobIds.has(jobId)) return;
+      const job = jobs.find((item) => item.id === jobId);
+      const current = byFreelancer.get(partnerId) ?? {
         active: 0,
         overdue: 0,
+        dueThisWeek: 0,
+        steps: 0,
         jobs: new Set<string>(),
       };
-      if (!current.jobs.has(assignment.job_id)) {
-        current.jobs.add(assignment.job_id);
+      if (!current.jobs.has(jobId)) {
+        current.jobs.add(jobId);
         current.active += 1;
-        if (overdueJobIds.has(assignment.job_id)) current.overdue += 1;
+        if (job?.due_date && job.due_date < today) current.overdue += 1;
+        if (job?.due_date && job.due_date >= today && job.due_date <= endOfWeek) current.dueThisWeek += 1;
       }
-      byFreelancer.set(assignment.partner_id, current);
+      byFreelancer.set(partnerId, current);
+    };
+
+    creativeAssignments.forEach((assignment) => {
+      if (assignment.partner_id) {
+        addAssignment(assignment.partner_id, assignment.job_id);
+        if (!assignment.done) {
+          const current = byFreelancer.get(assignment.partner_id);
+          if (current) current.steps += 1;
+        }
+      }
+    });
+    jobs.forEach((job) => {
+      if (job.freelancer_id) addAssignment(job.freelancer_id, job.id);
     });
 
     return [...byFreelancer.entries()]
@@ -311,25 +361,34 @@ function GestorPage() {
         id,
         name: freelancerById.get(id)?.name || "Freelancer",
         avatarUrl: freelancerById.get(id)?.photo_url || null,
-        kind: "Criativo",
+        kind: "Participação criativa",
         active: counts.active,
         overdue: counts.overdue,
+        dueThisWeek: counts.dueThisWeek,
+        creativeSteps: counts.steps,
       }))
       .sort((a, b) => b.overdue - a.overdue || b.active - a.active);
-  }, [creativeAssignments, freelancerById, jobs, metrics.overdue]);
+  }, [creativeAssignments, freelancerById, jobs]);
+
+  const capacityMemberCount = operationMembers.length + creativeMembers.length;
 
   const jobAssignmentsById = useMemo(() => {
     const assignments = new Map<string, string[]>();
-    creativeAssignments.forEach((assignment) => {
-      if (!assignment.partner_id) return;
-      const name = freelancerById.get(assignment.partner_id)?.name;
+    const addAssignment = (jobId: string, partnerId: string) => {
+      const name = freelancerById.get(partnerId)?.name;
       if (!name) return;
-      const current = assignments.get(assignment.job_id) ?? [];
+      const current = assignments.get(jobId) ?? [];
       if (!current.includes(name)) current.push(name);
-      assignments.set(assignment.job_id, current);
+      assignments.set(jobId, current);
+    };
+    creativeAssignments.forEach((assignment) => {
+      if (assignment.partner_id) addAssignment(assignment.job_id, assignment.partner_id);
+    });
+    jobs.forEach((job) => {
+      if (job.freelancer_id) addAssignment(job.id, job.freelancer_id);
     });
     return assignments;
-  }, [creativeAssignments, freelancerById]);
+  }, [creativeAssignments, freelancerById, jobs]);
 
   const isManagerLoading = jobsLoading || teamLoading || freelancersLoading || creativeAssignmentsLoading;
 
@@ -394,8 +453,8 @@ function GestorPage() {
 
           <aside className="space-y-6">
             <Card>
-              <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-3"><CardTitle className="text-base">Pressão por responsável</CardTitle><Link to="/jobs" className="text-xs text-primary hover:underline">Abrir jobs</Link></CardHeader>
-              <CardContent>{isManagerLoading ? <LoadingRows /> : operationMembers.length === 0 && creativeMembers.length === 0 ? <EmptyState icon={CheckCircle2} text="Nenhuma atribuição ativa encontrada." /> : <div className="space-y-5"><div><p className="mb-2 text-[11px] font-medium uppercase tracking-wide text-muted-foreground">Responsabilidade final</p><div className="space-y-3">{operationMembers.slice(0, 8).map((member) => <PressureMemberRow key={member.id} member={member} />)}</div></div>{creativeMembers.length > 0 && <div className="border-t pt-4"><p className="mb-2 text-[11px] font-medium uppercase tracking-wide text-muted-foreground">Produção criativa</p><div className="space-y-3">{creativeMembers.slice(0, 5).map((member) => <PressureMemberRow key={member.id} member={member} />)}</div></div>}</div>}</CardContent>
+              <CardHeader className="flex flex-row items-start justify-between gap-3 space-y-0 pb-3"><div><CardTitle className="text-base">Capacidade da equipe</CardTitle><p className="mt-1 text-xs text-muted-foreground">Carga atual por responsabilidade e participação criativa.</p></div><Link to="/jobs" className="shrink-0 text-xs text-primary hover:underline">Abrir jobs</Link></CardHeader>
+              <CardContent>{isManagerLoading ? <LoadingRows /> : capacityMemberCount === 0 ? <EmptyState icon={CheckCircle2} text="Nenhuma atribuição ativa encontrada." /> : <div className="space-y-5"><div><p className="mb-2 text-[11px] font-medium uppercase tracking-wide text-muted-foreground">Responsabilidade final</p><div className="space-y-3">{operationMembers.slice(0, 8).map((member) => <CapacityMemberRow key={member.id} member={member} />)}</div></div>{creativeMembers.length > 0 && <div className="border-t pt-4"><p className="mb-2 text-[11px] font-medium uppercase tracking-wide text-muted-foreground">Participação criativa · freelancers</p><div className="space-y-3">{creativeMembers.slice(0, 5).map((member) => <CapacityMemberRow key={member.id} member={member} />)}</div></div>}</div>}</CardContent>
             </Card>
 
             <Card>
@@ -417,8 +476,10 @@ function MetricCard({ icon: Icon, label, value, tone, loading, href }: { icon: t
   return href ? <a href={href} className="block transition-transform hover:-translate-y-0.5">{content}</a> : content;
 }
 
-function PressureMemberRow({ member }: { member: { id: string; name: string; avatarUrl: string | null; kind: string; active: number; overdue: number } }) {
-  return <div className="flex items-center gap-3"><Avatar className="size-8"><AvatarImage src={member.avatarUrl ?? undefined} /><AvatarFallback className="text-[10px]">{initials(member.name)}</AvatarFallback></Avatar><div className="min-w-0 flex-1"><div className="flex min-w-0 items-center gap-2"><p className="truncate text-sm font-medium">{member.name}</p><Badge variant="outline" className="shrink-0 px-1.5 py-0 text-[10px] font-normal">{member.kind}</Badge></div><p className="text-xs text-muted-foreground">{member.active} {member.active === 1 ? "job ativo" : "jobs ativos"}{member.overdue > 0 ? ` · ${member.overdue} atrasado${member.overdue === 1 ? "" : "s"}` : " · em dia"}</p></div><span className={`font-mono text-sm font-semibold ${member.overdue > 0 ? "text-amber-600" : "text-emerald-600"}`}>{member.overdue}</span></div>;
+function CapacityMemberRow({ member }: { member: { id: string; name: string; avatarUrl: string | null; kind: string; active: number; overdue: number; dueThisWeek: number; creativeSteps: number } }) {
+  const load = member.overdue >= 3 || member.active >= 8 ? "Sobrecarga" : member.overdue > 0 || member.active >= 5 ? "Atenção" : "Normal";
+  const loadClass = load === "Sobrecarga" ? "border-rose-200 bg-rose-500/10 text-rose-700 dark:border-rose-900 dark:text-rose-300" : load === "Atenção" ? "border-amber-200 bg-amber-500/10 text-amber-700 dark:border-amber-900 dark:text-amber-300" : "border-emerald-200 bg-emerald-500/10 text-emerald-700 dark:border-emerald-900 dark:text-emerald-300";
+  return <div className="flex items-start gap-3"><Avatar className="mt-0.5 size-8"><AvatarImage src={member.avatarUrl ?? undefined} /><AvatarFallback className="text-[10px]">{initials(member.name)}</AvatarFallback></Avatar><div className="min-w-0 flex-1"><div className="flex min-w-0 flex-wrap items-center gap-2"><p className="truncate text-sm font-medium">{member.name}</p><Badge variant="outline" className="shrink-0 px-1.5 py-0 text-[10px] font-normal">{member.kind}</Badge><span className={`rounded-full border px-1.5 py-0.5 text-[10px] font-medium ${loadClass}`}>{load}</span></div><div className="mt-1 flex flex-wrap gap-x-2 gap-y-0.5 text-xs text-muted-foreground"><span>{member.active} {member.active === 1 ? "job ativo" : "jobs ativos"}</span><span>·</span><span className={member.overdue > 0 ? "font-medium text-amber-600" : ""}>{member.overdue} atrasado{member.overdue === 1 ? "" : "s"}</span><span>·</span><span>{member.dueThisWeek} nesta semana</span>{member.creativeSteps > 0 && <><span>·</span><span>{member.creativeSteps} etapa{member.creativeSteps === 1 ? "" : "s"} criativa{member.creativeSteps === 1 ? "" : "s"}</span></>}</div></div></div>;
 }
 
 function AttentionRow({ job, teamById, creativeNames = [] }: { job: JobRow; teamById: Map<string, TeamMember>; creativeNames?: string[] }) {
@@ -426,7 +487,55 @@ function AttentionRow({ job, teamById, creativeNames = [] }: { job: JobRow; team
   const overdue = !!job.due_date && job.due_date < today;
   const member = teamById.get(job.main_responsible_id || job.assignee_id || "");
   const clientName = job.clients?.company || job.clients?.name || "Cliente não informado";
-  return <Link to="/jobs" search={{ jobId: job.id } as never} className="flex min-w-0 items-center gap-3 py-3 first:pt-0 last:pb-0 hover:bg-muted/30"><div className={`grid size-8 shrink-0 place-items-center rounded-lg ${overdue ? "bg-amber-500/10 text-amber-600" : "bg-muted text-muted-foreground"}`}><AlertTriangle className="size-4" /></div><div className="min-w-0 flex-1"><p className="truncate text-sm font-medium">{job.title}</p><p className="truncate text-xs text-muted-foreground">{clientName} · {job.projects?.name || "Sem projeto"}</p></div><div className="hidden shrink-0 text-right sm:block"><p className={`text-xs font-medium ${overdue ? "text-amber-600" : "text-muted-foreground"}`}>{overdue ? "Atrasado" : job.due_date === today ? "Hoje" : "Sem prazo"}</p><p className="text-[11px] text-muted-foreground">{formatDate(job.due_date)} · Resp. final: {memberName(member)}{creativeNames.length > 0 ? ` · Criativo: ${creativeNames.join(", ")}` : ""}</p></div><ArrowRight className="size-4 shrink-0 text-muted-foreground" /></Link>;
+  return (
+    <Link
+      to="/jobs"
+      search={{ jobId: job.id } as never}
+      className="flex min-w-0 items-start gap-3 py-3 first:pt-0 last:pb-0 hover:bg-muted/30"
+    >
+      <div
+        className={`mt-0.5 grid size-8 shrink-0 place-items-center rounded-lg ${
+          overdue ? "bg-amber-500/10 text-amber-600" : "bg-muted text-muted-foreground"
+        }`}
+      >
+        <AlertTriangle className="size-4" />
+      </div>
+      <div className="min-w-0 flex-1">
+        <p className="truncate text-sm font-medium">{job.title}</p>
+        <p className="truncate text-xs text-muted-foreground">
+          {clientName} · {job.projects?.name || "Sem projeto"}
+        </p>
+        <div className="mt-1.5 flex min-w-0 flex-wrap items-center gap-x-2 gap-y-0.5 text-[11px] sm:hidden">
+          <span className={`font-medium ${overdue ? "text-amber-600" : "text-muted-foreground"}`}>
+            {overdue ? "Atrasado" : job.due_date === today ? "Hoje" : "Sem prazo"}
+          </span>
+          <span className="text-muted-foreground">{formatDate(job.due_date)}</span>
+          <span className="text-muted-foreground">·</span>
+          <span className="min-w-0 truncate text-muted-foreground">
+            Resp.: {memberName(member)}
+          </span>
+          {creativeNames.length > 0 && (
+            <>
+              <span className="text-muted-foreground">·</span>
+              <span className="min-w-0 truncate text-muted-foreground">
+                Criativo: {creativeNames.join(", ")}
+              </span>
+            </>
+          )}
+        </div>
+      </div>
+      <div className="hidden shrink-0 text-right sm:block">
+        <p className={`text-xs font-medium ${overdue ? "text-amber-600" : "text-muted-foreground"}`}>
+          {overdue ? "Atrasado" : job.due_date === today ? "Hoje" : "Sem prazo"}
+        </p>
+        <p className="text-[11px] text-muted-foreground">
+          {formatDate(job.due_date)} · Resp. final: {memberName(member)}
+          {creativeNames.length > 0 ? ` · Criativo: ${creativeNames.join(", ")}` : ""}
+        </p>
+      </div>
+      <ArrowRight className="mt-1 size-4 shrink-0 text-muted-foreground" />
+    </Link>
+  );
 }
 
 function ProjectRow({ project }: { project: ProjectRow }) {
