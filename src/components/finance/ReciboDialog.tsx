@@ -24,6 +24,25 @@ interface CompletedJob {
   done_at: string | null;
   due_date: string | null;
   created_at: string;
+  period: string | null;
+  status: string | null;
+  job_stages?: { is_done: boolean | null } | null;
+}
+
+function monthKey(value: unknown): string | null {
+  if (!value) return null;
+  const text = String(value).trim();
+  const isoMatch = text.match(/(\d{4})[-/](\d{1,2})/);
+  if (isoMatch) return `${isoMatch[1]}-${isoMatch[2].padStart(2, "0")}`;
+
+  const brMatch = text.match(/(\d{1,2})\/(\d{1,2})\/(\d{4})/);
+  if (brMatch) return `${brMatch[3]}-${brMatch[2].padStart(2, "0")}`;
+
+  return null;
+}
+
+function isCompletedJob(job: CompletedJob): boolean {
+  return job.status === "done" || job.status === "completed" || !!job.done_at || !!job.job_stages?.is_done;
 }
 
 function valorPorExtenso(valor: number): string {
@@ -102,15 +121,27 @@ export function ReciboDialog({ open, onOpenChange, transaction }: Props) {
       if (clientId) {
         const { data: jobRows } = await supabase
           .from("jobs")
-          .select("id, title, description, done_at, due_date, created_at, status")
+          .select("id, title, description, done_at, due_date, created_at, period, status, job_stages(is_done)")
           .eq("client_id", clientId)
-          .or("status.eq.done,done_at.not.is.null")
-          .order("done_at", { ascending: false })
-          .limit(80);
+          .order("done_at", { ascending: false, nullsFirst: false })
+          .order("due_date", { ascending: false, nullsFirst: false });
 
-        const list = (jobRows || []) as CompletedJob[];
+        const completedJobs = ((jobRows || []) as CompletedJob[]).filter(isCompletedJob);
+        const targetMonth = monthKey(transaction.effective_date || transaction.due_date);
+        const belongsToTargetMonth = (job: CompletedJob) => {
+          if (!targetMonth) return false;
+          const jobPeriod = monthKey(job.period);
+          const jobDate = monthKey(job.done_at || job.due_date || job.created_at);
+          return jobPeriod === targetMonth || (!jobPeriod && jobDate === targetMonth);
+        };
+        const periodJobs = completedJobs.filter(belongsToTargetMonth);
+        const list = targetMonth
+          ? [...completedJobs].sort((a, b) => Number(belongsToTargetMonth(b)) - Number(belongsToTargetMonth(a)))
+          : completedJobs;
+        const initiallySelectedJobs = periodJobs.length > 0 ? periodJobs : completedJobs;
+
         setAvailableJobs(list);
-        setSelectedJobIds(new Set(list.map((j) => j.id)));
+        setSelectedJobIds(new Set(initiallySelectedJobs.map((j) => j.id)));
 
         // Inicializa as datas editáveis para cada job com a data já existente
         const initialDates: Record<string, string> = {};
