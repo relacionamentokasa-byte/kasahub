@@ -82,6 +82,7 @@ const groups: { label: string; items: SidebarItem[] }[] = [
   {
     label: "Gestão",
     items: [
+      { title: "Painel do Gestor", url: "/gestao/gestor", icon: UsersRound, module: "dashboard" },
       { title: "Financeiro", url: "/relatorios", icon: Wallet, module: "financeiro" as any },
       { title: "Relatórios", url: "/gestao/relatorios", icon: TrendingUp, module: "financeiro" as any },
       { title: "Construtor de Relatórios", url: "/construtor-relatorios", icon: FileText, module: "financeiro" as any },

@@ -5,6 +5,7 @@ import {
   Compass,
   FileText,
   Users,
+  UsersRound,
   FolderKanban,
   CheckSquare,
   Sparkles,
@@ -97,6 +98,7 @@ export const NAV_SECTIONS: NavSection[] = [
     label: "Gestão",
     rootUrl: "/gestao/mapa-estrategico",
     items: [
+      { title: "Painel do Gestor", url: "/gestao/gestor", icon: UsersRound, module: "dashboard" },
       { title: "Mapa Estratégico", url: "/gestao/mapa-estrategico", icon: Compass, module: "clientes" },
       { title: "Financeiro", url: "/relatorios", icon: Wallet, module: "financeiro" as any },
       { title: "Relatórios", url: "/gestao/relatorios", icon: TrendingUp, module: "financeiro" as any },

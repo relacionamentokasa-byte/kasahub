@@ -19,20 +19,11 @@ serve(async (req) => {
 
     const authHeader = req.headers.get('Authorization')
     if (!authHeader) throw new Error('No authorization header')
-    
+
     const { data: { user }, error: userError } = await supabase.auth.getUser(authHeader.replace('Bearer ', ''))
     if (userError || !user) throw new Error('Invalid token')
 
-    const body = await req.json()
-    const { userId } = body
-    const targetUserId = userId || user.id
-
-    // 1. Get profile and preferences
-    const { data: profile } = await supabase
-      .from('profiles')
-      .select('*')
-      .eq('id', targetUserId)
-      .single()
+    const targetUserId = user.id
 
     const { data: prefs } = await supabase
       .from('notification_preferences')
@@ -42,87 +33,85 @@ serve(async (req) => {
 
     const results = []
 
-    // --- CHANNEL: INTERNAL NOTIFICATION ---
-    try {
-      await supabase.from('notifications').insert({
-        user_id: targetUserId,
-        title: "Teste de Notificação KASA HUB",
-        description: "Este é um disparo de teste para validar seus canais de comunicação.",
-        type: "info",
-        category: "general"
-      })
+    const { error: internalError } = await supabase.from('notificacoes').insert({
+      user_id: targetUserId,
+      titulo: "Teste de Notificação KASA HUB",
+      mensagem: "Este é um disparo de teste para validar seus canais de comunicação.",
+      tipo: "info",
+      categoria: "general"
+    })
+
+    if (internalError) {
+      results.push({ channel: 'Sino (Interno)', status: 'failure', error: internalError.message })
+    } else {
       results.push({ channel: 'Sino (Interno)', status: 'success' })
-    } catch (e) {
-      results.push({ channel: 'Sino (Interno)', status: 'failure', error: e.message })
     }
 
-    // --- CHANNEL: EMAIL ---
     if (prefs?.email_enabled) {
-      // Lovable default auth/transactional emails are available, but here we simulate the check
-      const hasSmtp = !!Deno.env.get('SMTP_HOST') || !!Deno.env.get('RESEND_API_KEY');
-      if (hasSmtp) {
-        // Logic to send email would go here (e.g. via Resend)
-        results.push({ channel: 'E-mail', status: 'success' })
-      } else {
-        results.push({ channel: 'E-mail', status: 'failure', error: 'SMTP/Resend não configurado' })
-      }
+      results.push({
+        channel: 'E-mail',
+        status: 'not_proven',
+        error: 'Nenhum adaptador de entrega de e-mail está conectado a este diagnóstico',
+      })
     } else {
       results.push({ channel: 'E-mail', status: 'skipped', error: 'Desativado nas preferências' })
     }
 
-    // --- CHANNEL: WHATSAPP ---
     if (prefs?.whatsapp_enabled) {
-      if (!profile?.phone) {
-        results.push({ channel: 'WhatsApp', status: 'failure', error: 'Telefone não cadastrado no perfil' })
-      } else {
-        // Here we check for a real API key (e.g. Evolution API, Twilio, or Meta)
-        const hasWaApi = !!Deno.env.get('WHATSAPP_API_KEY');
-        if (hasWaApi) {
-          results.push({ channel: 'WhatsApp', status: 'success' })
-        } else {
-          results.push({ channel: 'WhatsApp', status: 'failure', error: 'API do WhatsApp não configurada' })
-        }
-      }
+      results.push({
+        channel: 'WhatsApp',
+        status: 'not_proven',
+        error: 'Nenhum adaptador de entrega do WhatsApp está conectado a este diagnóstico',
+      })
     } else {
       results.push({ channel: 'WhatsApp', status: 'skipped', error: 'Desativado nas preferências' })
     }
 
-    // --- CHANNEL: PUSH ---
     if (prefs?.push_enabled) {
-      // Check for FCM or OneSignal keys
-      const hasPushApi = !!Deno.env.get('FCM_SERVER_KEY') || !!Deno.env.get('ONESIGNAL_API_KEY');
-      if (hasPushApi) {
-        results.push({ channel: 'Push Mobile', status: 'success' })
+      const { count: subscriptionCount, error: subscriptionError } = await supabase
+        .from('push_subscriptions')
+        .select('id', { count: 'exact', head: true })
+        .eq('user_id', targetUserId)
+
+      if (subscriptionError) {
+        results.push({ channel: 'Push Mobile', status: 'failure', error: subscriptionError.message })
+      } else if (!subscriptionCount) {
+        results.push({ channel: 'Push Mobile', status: 'failure', error: 'Nenhuma inscrição Web Push ativa' })
       } else {
-        results.push({ channel: 'Push Mobile', status: 'failure', error: 'Service Worker ou API Push não configurada' })
+        results.push({
+          channel: 'Push Mobile',
+          status: 'not_proven',
+          error: 'A entrega real ocorre pelo dispatch Web Push; este diagnóstico não envia uma mensagem diretamente',
+        })
       }
     } else {
       results.push({ channel: 'Push Mobile', status: 'skipped', error: 'Desativado nas preferências' })
     }
 
-    // --- LOGGING TO DATABASE ---
     for (const res of results) {
       if (res.status !== 'skipped') {
-        await supabase.from('notification_logs').insert({
+        const { error: logError } = await supabase.from('notification_logs').insert({
           user_id: targetUserId,
           channel: res.channel,
           status: res.status,
           error_message: res.error || null
         })
+
+        if (logError) throw new Error(`Falha ao registrar diagnóstico: ${logError.message}`)
       }
     }
 
     return new Response(
-      JSON.stringify({ 
-        success: true, 
+      JSON.stringify({
+        success: results.every((result) => result.status !== 'failure'),
         message: "Auditoria de teste concluída",
-        results 
+        results
       }),
       { headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
     )
   } catch (error) {
     return new Response(
-      JSON.stringify({ error: error.message }),
+      JSON.stringify({ error: error instanceof Error ? error.message : 'Erro desconhecido' }),
       { status: 400, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
     )
   }
