@@ -62,7 +62,7 @@ type ProjectRow = {
   status: string | null;
   total_jobs: number | null;
   completed_jobs: number | null;
-  clients: { name: string | null; company: string | null } | null;
+  clients: { name: string | null; company: string | null; logo_url: string | null } | null;
 };
 
 type TeamMember = {
@@ -166,7 +166,7 @@ function GestorPage() {
     queryFn: async (): Promise<ProjectRow[]> => {
       const { data, error } = await supabase
         .from("projects")
-        .select("id, name, status, total_jobs, completed_jobs, clients(name, company)")
+        .select("id, name, status, total_jobs, completed_jobs, clients(name, company, logo_url)")
         .neq("status", "archived")
         .order("updated_at", { ascending: false })
         .limit(8);
@@ -478,8 +478,45 @@ function MetricCard({ icon: Icon, label, value, tone, loading, href }: { icon: t
 
 function CapacityMemberRow({ member }: { member: { id: string; name: string; avatarUrl: string | null; kind: string; active: number; overdue: number; dueThisWeek: number; creativeSteps: number } }) {
   const load = member.overdue >= 3 || member.active >= 8 ? "Sobrecarga" : member.overdue > 0 || member.active >= 5 ? "Atenção" : "Normal";
-  const loadClass = load === "Sobrecarga" ? "border-rose-200 bg-rose-500/10 text-rose-700 dark:border-rose-900 dark:text-rose-300" : load === "Atenção" ? "border-amber-200 bg-amber-500/10 text-amber-700 dark:border-amber-900 dark:text-amber-300" : "border-emerald-200 bg-emerald-500/10 text-emerald-700 dark:border-emerald-900 dark:text-emerald-300";
-  return <div className="flex items-start gap-3"><Avatar className="mt-0.5 size-8"><AvatarImage src={member.avatarUrl ?? undefined} /><AvatarFallback className="text-[10px]">{initials(member.name)}</AvatarFallback></Avatar><div className="min-w-0 flex-1"><div className="flex min-w-0 flex-wrap items-center gap-2"><p className="truncate text-sm font-medium">{member.name}</p><Badge variant="outline" className="shrink-0 px-1.5 py-0 text-[10px] font-normal">{member.kind}</Badge><span className={`rounded-full border px-1.5 py-0.5 text-[10px] font-medium ${loadClass}`}>{load}</span></div><div className="mt-1 flex flex-wrap gap-x-2 gap-y-0.5 text-xs text-muted-foreground"><span>{member.active} {member.active === 1 ? "job ativo" : "jobs ativos"}</span><span>·</span><span className={member.overdue > 0 ? "font-medium text-amber-600" : ""}>{member.overdue} atrasado{member.overdue === 1 ? "" : "s"}</span><span>·</span><span>{member.dueThisWeek} nesta semana</span>{member.creativeSteps > 0 && <><span>·</span><span>{member.creativeSteps} etapa{member.creativeSteps === 1 ? "" : "s"} criativa{member.creativeSteps === 1 ? "" : "s"}</span></>}</div></div></div>;
+  const loadClass = load === "Sobrecarga" ? "bg-rose-500" : load === "Atenção" ? "bg-amber-500" : "bg-emerald-500";
+  const loadTextClass = load === "Sobrecarga" ? "text-rose-700 dark:text-rose-300" : load === "Atenção" ? "text-amber-700 dark:text-amber-300" : "text-emerald-700 dark:text-emerald-300";
+  return (
+    <div className="border-b border-border/50 pb-3 last:border-0 last:pb-0">
+      <div className="flex items-center gap-3">
+        <Avatar className="size-9 shrink-0">
+          <AvatarImage src={member.avatarUrl ?? undefined} />
+          <AvatarFallback className="text-[10px]">{initials(member.name)}</AvatarFallback>
+        </Avatar>
+        <div className="min-w-0 flex-1">
+          <div className="flex min-w-0 items-center gap-2">
+            <p className="truncate text-sm font-medium">{member.name}</p>
+            <span className={`size-1.5 shrink-0 rounded-full ${loadClass}`} aria-hidden="true" />
+            <span className={`shrink-0 text-[11px] font-medium ${loadTextClass}`}>{load}</span>
+          </div>
+          <p className="mt-0.5 truncate text-[11px] text-muted-foreground">{member.kind}</p>
+        </div>
+      </div>
+      <div className="ml-12 mt-2 grid grid-cols-3 gap-2 text-[11px]">
+        <CapacityMetric value={member.active} label="ativos" />
+        <CapacityMetric value={member.overdue} label="atrasados" emphasized={member.overdue > 0} />
+        <CapacityMetric value={member.dueThisWeek} label="esta semana" />
+      </div>
+      {member.creativeSteps > 0 && (
+        <p className="ml-12 mt-2 text-[11px] text-muted-foreground">
+          {member.creativeSteps} etapa{member.creativeSteps === 1 ? "" : "s"} criativa{member.creativeSteps === 1 ? "" : "s"} pendente{member.creativeSteps === 1 ? "" : "s"}
+        </p>
+      )}
+    </div>
+  );
+}
+
+function CapacityMetric({ value, label, emphasized = false }: { value: number; label: string; emphasized?: boolean }) {
+  return (
+    <div className="min-w-0">
+      <p className={`font-display text-base font-semibold leading-none ${emphasized ? "text-amber-600 dark:text-amber-400" : "text-foreground"}`}>{value}</p>
+      <p className="mt-1 truncate text-muted-foreground">{label}</p>
+    </div>
+  );
 }
 
 function AttentionRow({ job, teamById, creativeNames = [] }: { job: JobRow; teamById: Map<string, TeamMember>; creativeNames?: string[] }) {
@@ -542,7 +579,37 @@ function ProjectRow({ project }: { project: ProjectRow }) {
   const total = project.total_jobs ?? 0;
   const completed = project.completed_jobs ?? 0;
   const progress = total > 0 ? Math.min(100, Math.round((completed / total) * 100)) : 0;
-  return <Link to="/projetos/$projectId" params={{ projectId: project.id }} className="rounded-lg border bg-card p-3 transition-colors hover:border-primary/40"><div className="flex items-start justify-between gap-2"><p className="line-clamp-2 text-sm font-medium">{project.name}</p><span className="font-mono text-xs text-muted-foreground">{progress}%</span></div><p className="mt-1 truncate text-xs text-muted-foreground">{project.clients?.company || project.clients?.name || "Sem cliente"}</p><div className="mt-3 h-1.5 overflow-hidden rounded-full bg-muted"><div className="h-full rounded-full bg-primary transition-all" style={{ width: `${progress}%` }} /></div><p className="mt-1.5 text-[11px] text-muted-foreground">{completed} de {total} jobs concluídos</p></Link>;
+  const clientName = project.clients?.company || project.clients?.name || "Sem cliente";
+
+  return (
+    <Link
+      to="/projetos/$projectId"
+      params={{ projectId: project.id }}
+      className="group flex min-w-0 gap-3 border-b border-border/60 py-3 first:pt-0 last:border-0 last:pb-0"
+    >
+      <Avatar className="size-10 shrink-0 rounded-lg">
+        <AvatarImage src={project.clients?.logo_url ?? undefined} alt="" className="object-cover" />
+        <AvatarFallback className="rounded-lg bg-primary/10 text-xs font-semibold text-primary">
+          {initials(clientName)}
+        </AvatarFallback>
+      </Avatar>
+      <div className="min-w-0 flex-1">
+        <div className="flex items-start justify-between gap-3">
+          <div className="min-w-0">
+            <p className="truncate text-xs font-medium text-muted-foreground">{clientName}</p>
+            <p className="mt-0.5 line-clamp-2 text-sm font-medium group-hover:text-primary">{project.name}</p>
+          </div>
+          <span className="shrink-0 font-display text-lg font-semibold leading-none">{progress}%</span>
+        </div>
+        <div className="mt-3 flex items-center gap-3">
+          <div className="h-1.5 min-w-0 flex-1 overflow-hidden rounded-full bg-muted">
+            <div className="h-full rounded-full bg-primary transition-all" style={{ width: `${progress}%` }} />
+          </div>
+          <p className="shrink-0 text-[11px] text-muted-foreground">{completed}/{total} jobs</p>
+        </div>
+      </div>
+    </Link>
+  );
 }
 
 function LoadingRows() { return <div className="space-y-3"><Skeleton className="h-10 w-full" /><Skeleton className="h-10 w-full" /><Skeleton className="h-10 w-4/5" /></div>; }
