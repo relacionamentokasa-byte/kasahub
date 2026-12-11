@@ -322,7 +322,7 @@ export function UsersManagementTab({ canEdit }: { canEdit: boolean }) {
                 <div className="flex items-center gap-3 min-w-0">
                   <div className="size-10 rounded-full bg-primary/15 ring-1 ring-primary/30 flex items-center justify-center shrink-0 overflow-hidden">
                     {u.avatar_url ? (
-                      <StorageImage src={u.avatar_url} alt={u.display_name || u.full_name || ""} className="size-full object-cover" />
+                      <StorageImage thumbWidth={160} src={u.avatar_url} alt={u.display_name || u.full_name || ""} className="size-full object-cover" />
                     ) : (
                       <span className="text-xs font-semibold text-primary">
                         {(u.display_name || u.full_name || "?").slice(0, 2).toUpperCase()}
@@ -455,7 +455,7 @@ export function UsersManagementTab({ canEdit }: { canEdit: boolean }) {
                     <div className="flex items-center gap-3">
                       <div className="size-9 rounded-full bg-primary/15 ring-1 ring-primary/30 flex items-center justify-center shrink-0 overflow-hidden">
                         {u.avatar_url ? (
-                          <StorageImage src={u.avatar_url} alt={u.display_name || u.full_name || ""} className="size-full object-cover" />
+                          <StorageImage thumbWidth={160} src={u.avatar_url} alt={u.display_name || u.full_name || ""} className="size-full object-cover" />
                         ) : (
                           <span className="text-xs font-semibold text-primary">
                             {(u.display_name || u.full_name || "?").slice(0, 2).toUpperCase()}

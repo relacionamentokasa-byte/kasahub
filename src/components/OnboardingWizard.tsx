@@ -7,10 +7,12 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { supabase } from "@/integrations/supabase/client";
 import { fetchAgencySettings, updateAgencySettings } from "@/lib/settings-api";
+import { useCurrentUser } from "@/hooks/use-current-user";
 
 const FLAG_KEY = "kasa.onboarding.done";
 
 export function OnboardingWizard() {
+  const { data: { user } = {} } = useCurrentUser();
   const [open, setOpen] = useState(false);
   const [step, setStep] = useState<1 | 2>(1);
   const [loading, setLoading] = useState(false);
@@ -22,12 +24,9 @@ export function OnboardingWizard() {
   const [logoUrl, setLogoUrl] = useState("");
 
   useEffect(() => {
-    if (typeof window === "undefined") return;
+    if (typeof window === "undefined" || !user) return;
     if (localStorage.getItem(FLAG_KEY) === "1") return;
     (async () => {
-      const { data } = await supabase.auth.getUser();
-      const user = data.user;
-      if (!user) return;
       setUserId(user.id);
       const meta = (user.user_metadata ?? {}) as { full_name?: string; display_name?: string };
       setFullName(meta.full_name ?? meta.display_name ?? "");
@@ -49,7 +48,7 @@ export function OnboardingWizard() {
       if (profileMissing || agencyMissing) setOpen(true);
       else localStorage.setItem(FLAG_KEY, "1");
     })();
-  }, []);
+  }, [user]);
 
   const dismiss = () => {
     localStorage.setItem(FLAG_KEY, "1");

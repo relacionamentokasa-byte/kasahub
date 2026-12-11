@@ -1,20 +1,24 @@
 import { supabase } from "@/integrations/supabase/client";
 
-export async function fetchMyProfile() {
+export async function fetchMyProfile(userId?: string) {
   try {
-    const { data: { user }, error: authError } = await supabase.auth.getUser();
-    if (authError || !user) throw new Error("Usuário não autenticado ou sessão expirada");
+    const authResult = userId ? null : await supabase.auth.getUser();
+    const user = authResult?.data.user;
+    const resolvedUserId = userId ?? user?.id;
+    if (authResult?.error || !resolvedUserId) {
+      throw new Error("Usuário não autenticado ou sessão expirada");
+    }
 
     const { data, error } = await supabase
       .from("profiles")
       .select("*")
-      .eq("id", user.id)
+      .eq("id", resolvedUserId)
       .maybeSingle();
 
     if (error) throw error;
     if (!data) throw new Error("Perfil não encontrado no sistema");
-    
-    return { ...data, email: user.email };
+
+    return { ...data, email: user?.email ?? "" };
   } catch (error) {
     console.error("fetchMyProfile error:", error);
     throw error;

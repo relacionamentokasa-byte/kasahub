@@ -21,7 +21,28 @@ import {
   type DragEndEvent,
   type DragStartEvent,
 } from "@dnd-kit/core";
-import { Plus, Search, Trash2, Users, Copy, X, Filter, Check, FolderKanban, Building2, LayoutGrid, ListFilter, ArrowUpDown, Calendar, Clock, CheckCircle2, ChevronDown, ChevronUp } from "lucide-react";
+import {
+  Plus,
+  Search,
+  Trash2,
+  Users,
+  Copy,
+  X,
+  Filter,
+  Check,
+  FolderKanban,
+  Building2,
+  LayoutGrid,
+  ListFilter,
+  ArrowUpDown,
+  Calendar,
+  Clock,
+  CheckCircle2,
+  ChevronDown,
+  ChevronUp,
+  Compass,
+  Briefcase,
+} from "lucide-react";
 import { format } from "date-fns";
 import {
   fetchJobStages,
@@ -38,6 +59,7 @@ import {
   type JobStage,
 } from "@/lib/ops-api";
 import { fetchProfiles } from "@/lib/profile-api";
+import { fetchPartners, type Partner } from "@/lib/partners-api";
 import { cn } from "@/lib/utils";
 
 import { Button } from "@/components/ui/button";
@@ -51,9 +73,53 @@ import { Badge } from "@/components/ui/badge";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { Checkbox } from "@/components/ui/checkbox";
 import { StorageImage } from "@/components/ui/storage-image";
-
+import { SocialIcon } from "@/components/editorial/SocialIcon";
+import { calculateJobDeadline, getJobDeadlineStyles } from "@/lib/job-deadline";
+import {
+  getJobContentFormatLabel,
+  getJobContentMetadata,
+  getJobDisplayTitle,
+  getSocialNetworkLabel,
+} from "@/lib/job-metadata";
 
 export const JOBS_QUERY_KEY = (filters: any) => ["jobs", filters];
+
+function parseJobDueDate(dueDate: string) {
+  return new Date(`${dueDate.slice(0, 10)}T12:00:00`);
+}
+
+function formatJobDueDate(dueDate: string) {
+  return format(parseJobDueDate(dueDate), "dd/MM/yyyy");
+}
+
+function FreelancerBadge({ freelancer }: { freelancer: Partner | null | undefined }) {
+  if (!freelancer) return null;
+
+  const initials = freelancer.name
+    .trim()
+    .split(/\s+/)
+    .slice(0, 2)
+    .map((part) => part.charAt(0))
+    .join("")
+    .toUpperCase();
+
+  return (
+    <div
+      className="inline-flex min-w-0 items-center gap-1.5 shrink-0 text-primary"
+      title={`Freelancer da etapa: ${freelancer.name}`}
+    >
+      <Avatar className="size-4 shrink-0 border border-primary/40 bg-primary/10 ring-1 ring-primary/15">
+        {freelancer.photo_url ? <AvatarImage src={freelancer.photo_url} /> : null}
+        <AvatarFallback className="text-[7px] font-mono-kasa font-medium text-primary">
+          {initials || <Briefcase className="size-2.5" />}
+        </AvatarFallback>
+      </Avatar>
+      <span className="truncate max-w-[100px] text-[10px] font-medium">
+        {freelancer.name.split(/\s+/)[0]}
+      </span>
+    </div>
+  );
+}
 
 export function JobsBoard({
   projectId,
@@ -91,8 +157,11 @@ export function JobsBoard({
   onCloseNew?: () => void;
 }) {
   const qc = useQueryClient();
+  const navigate = useNavigate();
   const [viewMode, setViewMode] = useState<"kanban" | "table">("kanban");
-  const [sortField, setSortField] = useState<"due_date" | "title" | "client" | "priority" | "stage">("due_date");
+  const [sortField, setSortField] = useState<
+    "due_date" | "title" | "client" | "priority" | "stage"
+  >("due_date");
   const [sortDirection, setSortDirection] = useState<"asc" | "desc">("asc");
   const [period, setPeriod] = useState<string>("all");
   const [responsibleId, setResponsibleId] = useState<string>("all");
@@ -101,34 +170,50 @@ export function JobsBoard({
   const [statusFilter, setStatusFilter] = useState<string>("all");
   const [teamFilter, setTeamFilter] = useState<string[]>([]);
 
-  const filters = useMemo(() => ({ projectId, clientId, serviceId, period }), [projectId, clientId, serviceId, period]);
+  const filters = useMemo(
+    () => ({ projectId, clientId, serviceId, period }),
+    [projectId, clientId, serviceId, period],
+  );
   const queryKey = useMemo(() => JOBS_QUERY_KEY(filters), [filters]);
-  
+
   const { data: stages = [] } = useQuery({ queryKey: ["job-stages"], queryFn: fetchJobStages });
-  const { data: jobs = [] } = useQuery({ queryKey, queryFn: () => fetchJobs(filters) });
+  const {
+    data: jobs = [],
+    isError: jobsQueryError,
+    error: jobsError,
+  } = useQuery({ queryKey, queryFn: () => fetchJobs(filters) });
   const { data: profiles = [] } = useQuery({ queryKey: ["profiles"], queryFn: fetchProfiles });
+  const { data: freelancers = [] } = useQuery<Partner[]>({
+    queryKey: ["partners", "freelancer"],
+    queryFn: () => fetchPartners("freelancer"),
+  });
   const { data: clients = [] } = useQuery({ queryKey: ["clients-filter"], queryFn: fetchClients });
 
   useEffect(() => {
     const channel = supabase
-      .channel('jobs-realtime-board')
+      .channel("jobs-realtime-board")
+      .on("postgres_changes", { event: "*", schema: "public", table: "jobs" }, (payload) => {
+        console.log("Mudança em tempo real detectada em jobs:", payload);
+        qc.invalidateQueries({ queryKey: ["jobs"] });
+        // Se for mudança de etapa, atualizar também as etapas (pode ter triggers de automação)
+        qc.invalidateQueries({ queryKey: ["job-stages"] });
+      })
       .on(
-        'postgres_changes',
-        { event: '*', schema: 'public', table: 'jobs' },
-        (payload) => {
-          console.log("Mudança em tempo real detectada em jobs:", payload);
-          qc.invalidateQueries({ queryKey: ["jobs"] });
-          // Se for mudança de etapa, atualizar também as etapas (pode ter triggers de automação)
-          qc.invalidateQueries({ queryKey: ["job-stages"] });
-        }
-      )
-      .on(
-        'postgres_changes',
-        { event: '*', schema: 'public', table: 'job_checklist' },
+        "postgres_changes",
+        { event: "*", schema: "public", table: "job_checklist" },
         (payload) => {
           console.log("Mudança em tempo real detectada em checklist:", payload);
           qc.invalidateQueries({ queryKey: ["jobs"] }); // Refetch jobs para atualizar progresso visual
-        }
+          qc.invalidateQueries({ queryKey: ["all-job-checklists"] });
+        },
+      )
+      .on(
+        "postgres_changes",
+        { event: "*", schema: "public", table: "editorial_posts" },
+        (payload) => {
+          console.log("Mudança em tempo real detectada em posts editoriais:", payload);
+          qc.invalidateQueries({ queryKey: ["jobs"] });
+        },
       )
       .subscribe();
 
@@ -141,11 +226,18 @@ export function JobsBoard({
     queryKey: ["available-periods", projectId],
     queryFn: async () => {
       if (!projectId) return [];
-      const { data } = await supabase.from("jobs").select("period").eq("project_id", projectId).not("period", "is", null);
-      const unique = Array.from(new Set(data?.map(d => d.period))).filter(Boolean).sort().reverse();
+      const { data } = await supabase
+        .from("jobs")
+        .select("period")
+        .eq("project_id", projectId)
+        .not("period", "is", null);
+      const unique = Array.from(new Set(data?.map((d) => d.period)))
+        .filter(Boolean)
+        .sort()
+        .reverse();
       return unique as string[];
     },
-    enabled: !!projectId && showPeriodFilter
+    enabled: !!projectId && showPeriodFilter,
   });
 
   const jobIds = useMemo(() => jobs.map((j) => j.id), [jobs]);
@@ -157,7 +249,7 @@ export function JobsBoard({
       if (jobIds.length === 0) return [];
       const { data, error } = await supabase
         .from("job_checklist")
-        .select("id, job_id, done, order_index, responsible_id")
+        .select("*")
         .in("job_id", jobIds)
         .order("order_index", { ascending: true });
       if (error) throw error;
@@ -166,14 +258,16 @@ export function JobsBoard({
     enabled: jobIds.length > 0,
   });
 
-  const { nextResponsibleMap, teamFromChecklistMap } = useMemo(() => {
+  const { nextResponsibleMap, nextFreelancerMap, teamFromChecklistMap } = useMemo(() => {
     const nextResp = new Map<string, string>();
+    const nextFreelancer = new Map<string, string>();
     const teamMap = new Map<string, string[]>();
+    const seenPendingJobs = new Set<string>();
 
     for (const item of allChecklists) {
       if (!item.job_id) continue;
 
-      // Equipe envolvida no checklist
+      // Equipe interna envolvida no checklist
       if (item.responsible_id) {
         const existing = teamMap.get(item.job_id) || [];
         if (!existing.includes(item.responsible_id)) {
@@ -182,73 +276,113 @@ export function JobsBoard({
         }
       }
 
-      // Responsável pela próxima etapa pendente ("em ação")
-      if (!item.done && item.responsible_id && !nextResp.has(item.job_id)) {
-        nextResp.set(item.job_id, item.responsible_id);
+      // Responsáveis da primeira etapa pendente (interno e freelancer)
+      if (!item.done && !seenPendingJobs.has(item.job_id)) {
+        seenPendingJobs.add(item.job_id);
+        if (item.responsible_id) nextResp.set(item.job_id, item.responsible_id);
+        // Older databases do not yet have a checklist partner column.
+        if ("partner_id" in item && typeof item.partner_id === "string") {
+          nextFreelancer.set(item.job_id, item.partner_id);
+        }
       }
     }
 
-    return { nextResponsibleMap: nextResp, teamFromChecklistMap: teamMap };
+    return {
+      nextResponsibleMap: nextResp,
+      nextFreelancerMap: nextFreelancer,
+      teamFromChecklistMap: teamMap,
+    };
   }, [allChecklists]);
 
+  const freelancerById = useMemo(
+    () => new Map(freelancers.map((partner) => [partner.id, partner])),
+    [freelancers],
+  );
+
+  const nextFreelancerForJob = (jobId: string) => {
+    const partnerId = nextFreelancerMap.get(jobId);
+    return partnerId ? freelancerById.get(partnerId) ?? null : null;
+  };
   const [activeId, setActiveId] = useState<string | null>(null);
   const [openId, setOpenId] = useState<string | null>(initialOpenId ?? null);
   const [focusedId, setFocusedId] = useState<string | null>(null);
-  useEffect(() => { if (initialOpenId) setOpenId(initialOpenId); }, [initialOpenId]);
-  const openJob = useMemo(() => jobs.find(j => j.id === openId) || null, [jobs, openId]);
+  useEffect(() => {
+    if (initialOpenId) setOpenId(initialOpenId);
+  }, [initialOpenId]);
+  const openJob = useMemo(() => jobs.find((j) => j.id === openId) || null, [jobs, openId]);
   const [newStage, setNewStage] = useState<JobStage | null>(null);
   const [query, setQuery] = useState("");
 
-  
-
-  // Auto-abre o dialog "Novo Job" quando vier via ?new=true
+  // Auto-abre o dialog "Novo Job" quando vier via ?new=true.
   useEffect(() => {
     const isNew = initialOpenNew === true || initialOpenNew === "true" || initialOpenNew === "1";
+    const scopedClientId = clientId ?? initialClientId;
+    if (isNew && scopedClientId && !projectId) {
+      void navigate({
+        to: "/gestao/mapa-estrategico",
+        search: { clientId: scopedClientId },
+      });
+      return;
+    }
     if (isNew && stages.length > 0) {
-      if (!newStage) {
-        console.log("[JobsBoard] Abrindo modal de Novo Job via parâmetros de URL. Props:", {
-          initialTitle,
-          initialDescription,
-          initialDueDate,
-          initialClientId,
-          initialEditorialPostId
-        });
-        setNewStage(stages[0]);
-      }
+      if (!newStage) setNewStage(stages[0]);
     } else if (!isNew && newStage) {
       setNewStage(null);
     }
-  }, [initialOpenNew, stages, initialTitle, initialDescription, initialDueDate, initialClientId, initialEditorialPostId]);
+  }, [
+    initialOpenNew,
+    stages,
+    initialTitle,
+    initialDescription,
+    initialDueDate,
+    initialClientId,
+    clientId,
+    projectId,
+    navigate,
+  ]);
 
+  const openNewJob = () => {
+    const scopedClientId = clientId ?? initialClientId;
+    if (scopedClientId && !projectId) {
+      void navigate({
+        to: "/gestao/mapa-estrategico",
+        search: { clientId: scopedClientId },
+      });
+      return;
+    }
+    setNewStage(stages[0] || null);
+  };
 
   const sensors = useSensors(useSensor(PointerSensor, { activationConstraint: { distance: 5 } }));
 
   const filtered = useMemo(() => {
     // Se não houver jobs, retorna array vazio
     if (!jobs || jobs.length === 0) return [];
-    
+
     // Se não houver critérios de filtro ativos, retorna todos os jobs
-    const hasActiveFilters = 
-      query.trim() !== "" || 
-      (responsibleId && responsibleId !== "all") || 
-      (clientFilterId && clientFilterId !== "all") || 
-      (priorityFilter && priorityFilter !== "all") || 
-      (statusFilter && statusFilter !== "all") || 
+    const hasActiveFilters =
+      query.trim() !== "" ||
+      (responsibleId && responsibleId !== "all") ||
+      (clientFilterId && clientFilterId !== "all") ||
+      (priorityFilter && priorityFilter !== "all") ||
+      (statusFilter && statusFilter !== "all") ||
       (teamFilter && teamFilter.length > 0);
 
     if (!hasActiveFilters) return jobs;
 
     let result = [...jobs];
-    
+
     // Filtro por texto (Case-insensitive)
     const q = query.trim().toLowerCase();
     if (q) {
       result = result.filter((j) => {
-        const titleMatch = j.title?.toLowerCase().includes(q);
+        const titleMatch = getJobDisplayTitle(j as any)
+          .toLowerCase()
+          .includes(q);
         const clientNameMatch = (j as any).clients?.name?.toLowerCase().includes(q);
         const clientCompanyMatch = (j as any).clients?.company?.toLowerCase().includes(q);
         const projectNameMatch = (j as any).projects?.name?.toLowerCase().includes(q);
-        
+
         return titleMatch || clientNameMatch || clientCompanyMatch || projectNameMatch;
       });
     }
@@ -305,7 +439,16 @@ export function JobsBoard({
     }
 
     return result;
-  }, [jobs, query, responsibleId, teamFilter, clientFilterId, priorityFilter, statusFilter, teamFromChecklistMap]);
+  }, [
+    jobs,
+    query,
+    responsibleId,
+    teamFilter,
+    clientFilterId,
+    priorityFilter,
+    statusFilter,
+    teamFromChecklistMap,
+  ]);
 
   const clearFilters = () => {
     setQuery("");
@@ -324,13 +467,11 @@ export function JobsBoard({
     period !== "all",
     priorityFilter !== "all",
     statusFilter !== "all",
-    teamFilter.length > 0
+    teamFilter.length > 0,
   ].filter(Boolean).length;
 
   const toggleTeamMember = (id: string) => {
-    setTeamFilter(prev => 
-      prev.includes(id) ? prev.filter(i => i !== id) : [...prev, id]
-    );
+    setTeamFilter((prev) => (prev.includes(id) ? prev.filter((i) => i !== id) : [...prev, id]));
   };
 
   const moveMut = useMutation({
@@ -340,7 +481,15 @@ export function JobsBoard({
       await qc.cancelQueries({ queryKey });
       const prev = qc.getQueryData<Job[]>(queryKey);
       qc.setQueryData<Job[]>(queryKey, (old) =>
-        (old ?? []).map((j) => (j.id === id ? { ...j, stage_id: stage.id, done_at: stage.is_done ? new Date().toISOString() : j.done_at } : j)),
+        (old ?? []).map((j) =>
+          j.id === id
+            ? {
+                ...j,
+                stage_id: stage.id,
+                done_at: stage.is_done ? new Date().toISOString() : j.done_at,
+              }
+            : j,
+        ),
       );
       return { prev };
     },
@@ -398,7 +547,9 @@ export function JobsBoard({
         comparison = ca.localeCompare(cb);
       } else if (sortField === "priority") {
         const priorityOrder: Record<string, number> = { urgent: 4, high: 3, normal: 2, low: 1 };
-        comparison = (priorityOrder[b.priority || "normal"] || 0) - (priorityOrder[a.priority || "normal"] || 0);
+        comparison =
+          (priorityOrder[b.priority || "normal"] || 0) -
+          (priorityOrder[a.priority || "normal"] || 0);
       } else if (sortField === "stage") {
         const stageIdxA = stages.findIndex((s) => s.id === a.stage_id);
         const stageIdxB = stages.findIndex((s) => s.id === b.stage_id);
@@ -434,7 +585,7 @@ export function JobsBoard({
       const key = e.key.toLowerCase();
       if (key !== "j" && key !== "k" && key !== "c" && key !== "e" && e.key !== "Enter") return;
 
-      const currentIdx = focusedId ? flatJobs.findIndex(j => j.id === focusedId) : -1;
+      const currentIdx = focusedId ? flatJobs.findIndex((j) => j.id === focusedId) : -1;
 
       if (key === "j") {
         e.preventDefault();
@@ -445,9 +596,15 @@ export function JobsBoard({
         const prev = currentIdx <= 0 ? 0 : currentIdx - 1;
         setFocusedId(flatJobs[prev].id);
       } else if (key === "e" || e.key === "Enter") {
-        if (focusedId) { e.preventDefault(); setOpenId(focusedId); }
+        if (focusedId) {
+          e.preventDefault();
+          setOpenId(focusedId);
+        }
       } else if (key === "c") {
-        if (focusedId) { e.preventDefault(); setOpenId(focusedId); }
+        if (focusedId) {
+          e.preventDefault();
+          setOpenId(focusedId);
+        }
       }
     };
     window.addEventListener("keydown", onKey);
@@ -458,7 +615,12 @@ export function JobsBoard({
   useEffect(() => {
     if (!focusedId) return;
     const el = document.querySelector(`[data-job-id="${focusedId}"]`);
-    if (el) (el as HTMLElement).scrollIntoView({ behavior: "smooth", block: "nearest", inline: "nearest" });
+    if (el)
+      (el as HTMLElement).scrollIntoView({
+        behavior: "smooth",
+        block: "nearest",
+        inline: "nearest",
+      });
   }, [focusedId]);
 
   function onDragStart(e: DragStartEvent) {
@@ -475,7 +637,6 @@ export function JobsBoard({
   }
 
   return (
-
     <div className="flex flex-col h-full">
       <div className="px-4 sm:px-6 lg:px-10 pt-4 sm:pt-6 pb-4 flex flex-col sm:flex-row sm:items-end justify-between gap-3 sm:gap-4">
         <div>
@@ -511,6 +672,21 @@ export function JobsBoard({
         />
 
         <div className="flex items-center justify-between sm:justify-end gap-2 w-full sm:w-auto">
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={() =>
+              navigate({
+                to: "/gestao/mapa-estrategico",
+                search: { clientId: initialClientId || clientId },
+              })
+            }
+            className="h-8 px-2.5 sm:px-3 gap-1.5 text-xs font-mono-kasa border-border/60 bg-card hover:bg-muted/20 rounded-md"
+          >
+            <Compass className="size-3.5" />
+            <span className="hidden sm:inline">Ver estratégia</span>
+          </Button>
+
           {/* Toggle de Visualização (Kanban / Tabela) */}
           <div className="flex items-center p-0.5 rounded-md border border-border/60 bg-muted/20">
             <button
@@ -520,7 +696,7 @@ export function JobsBoard({
                 "flex items-center gap-1.5 px-2.5 py-1 text-xs font-mono-kasa rounded transition-colors",
                 viewMode === "kanban"
                   ? "bg-card text-foreground shadow-xs font-semibold"
-                  : "text-muted-foreground hover:text-foreground"
+                  : "text-muted-foreground hover:text-foreground",
               )}
               title="Visualização em Quadro Kanban"
             >
@@ -534,7 +710,7 @@ export function JobsBoard({
                 "flex items-center gap-1.5 px-2.5 py-1 text-xs font-mono-kasa rounded transition-colors",
                 viewMode === "table"
                   ? "bg-card text-foreground shadow-xs font-semibold"
-                  : "text-muted-foreground hover:text-foreground"
+                  : "text-muted-foreground hover:text-foreground",
               )}
               title="Visualização em Lista / Tabela"
             >
@@ -567,16 +743,24 @@ export function JobsBoard({
                   <Filter className="size-3.5" />
                   <span className="hidden sm:inline">Filtros</span>
                   {activeFiltersCount > 0 && (
-                    <Badge variant="secondary" className="ml-0.5 h-4 min-w-4 px-1 text-[10px] font-mono-kasa">
+                    <Badge
+                      variant="secondary"
+                      className="ml-0.5 h-4 min-w-4 px-1 text-[10px] font-mono-kasa"
+                    >
                       {activeFiltersCount}
                     </Badge>
                   )}
                 </Button>
               </PopoverTrigger>
-              <PopoverContent className="w-80 sm:w-96 p-4 bg-card border-border/60 shadow-xl rounded-lg" align="end">
+              <PopoverContent
+                className="w-80 sm:w-96 p-4 bg-card border-border/60 shadow-xl rounded-lg"
+                align="end"
+              >
                 <div className="space-y-4">
                   <div className="flex items-center justify-between pb-2 border-b border-border/60">
-                    <h3 className="font-display font-semibold text-xs text-foreground uppercase tracking-wider font-mono-kasa">Filtros Avançados</h3>
+                    <h3 className="font-display font-semibold text-xs text-foreground uppercase tracking-wider font-mono-kasa">
+                      Filtros Avançados
+                    </h3>
                     {activeFiltersCount > 0 && (
                       <Button
                         variant="ghost"
@@ -592,7 +776,9 @@ export function JobsBoard({
                   <div className="space-y-3">
                     {/* Busca */}
                     <div className="space-y-1">
-                      <label className="text-[10px] uppercase font-mono-kasa tracking-wider text-muted-foreground block">Busca</label>
+                      <label className="text-[10px] uppercase font-mono-kasa tracking-wider text-muted-foreground block">
+                        Busca
+                      </label>
                       <div className="relative">
                         <Search className="size-3.5 text-muted-foreground absolute left-2.5 top-1/2 -translate-y-1/2" />
                         <Input
@@ -606,14 +792,18 @@ export function JobsBoard({
 
                     {/* Responsável Principal */}
                     <div className="space-y-1">
-                      <label className="text-[10px] uppercase font-mono-kasa tracking-wider text-muted-foreground block">Responsável Principal</label>
+                      <label className="text-[10px] uppercase font-mono-kasa tracking-wider text-muted-foreground block">
+                        Responsável Principal
+                      </label>
                       <Select value={responsibleId} onValueChange={setResponsibleId}>
                         <SelectTrigger className="h-8 text-xs bg-muted/20 border-border/60 rounded-md">
                           <SelectValue placeholder="Selecione um responsável" />
                         </SelectTrigger>
                         <SelectContent>
-                          <SelectItem value="all" className="text-xs">Todos Responsáveis</SelectItem>
-                          {profiles.map(p => (
+                          <SelectItem value="all" className="text-xs">
+                            Todos Responsáveis
+                          </SelectItem>
+                          {profiles.map((p) => (
                             <SelectItem key={p.id} value={p.id} className="text-xs">
                               {p.display_name || p.full_name}
                             </SelectItem>
@@ -624,9 +814,11 @@ export function JobsBoard({
 
                     {/* Equipe Envolvida */}
                     <div className="space-y-1">
-                      <label className="text-[10px] uppercase font-mono-kasa tracking-wider text-muted-foreground block">Equipe Envolvida</label>
+                      <label className="text-[10px] uppercase font-mono-kasa tracking-wider text-muted-foreground block">
+                        Equipe Envolvida
+                      </label>
                       <div className="max-h-32 overflow-y-auto border border-border/60 rounded-md bg-muted/10 p-1.5 space-y-0.5 custom-scrollbar">
-                        {profiles.map(p => {
+                        {profiles.map((p) => {
                           const isSelected = teamFilter.includes(p.id);
                           return (
                             <div
@@ -640,12 +832,14 @@ export function JobsBoard({
                                 className="size-3.5"
                               />
                               <Avatar className="size-4">
-                                <AvatarImage src={p.avatar_url || ''} />
+                                <AvatarImage src={p.avatar_url || ""} />
                                 <AvatarFallback className="text-[8px] bg-muted text-muted-foreground font-mono-kasa">
-                                  {(p.display_name || p.full_name || '?').charAt(0).toUpperCase()}
+                                  {(p.display_name || p.full_name || "?").charAt(0).toUpperCase()}
                                 </AvatarFallback>
                               </Avatar>
-                              <span className="text-xs truncate flex-1">{p.display_name || p.full_name}</span>
+                              <span className="text-xs truncate flex-1">
+                                {p.display_name || p.full_name}
+                              </span>
                               {isSelected && <Check className="size-3 text-foreground shrink-0" />}
                             </div>
                           );
@@ -655,14 +849,18 @@ export function JobsBoard({
 
                     {/* Cliente */}
                     <div className="space-y-1">
-                      <label className="text-[10px] uppercase font-mono-kasa tracking-wider text-muted-foreground block">Cliente</label>
+                      <label className="text-[10px] uppercase font-mono-kasa tracking-wider text-muted-foreground block">
+                        Cliente
+                      </label>
                       <Select value={clientFilterId} onValueChange={setClientFilterId}>
                         <SelectTrigger className="h-8 text-xs bg-muted/20 border-border/60 rounded-md">
                           <SelectValue placeholder="Filtrar por cliente" />
                         </SelectTrigger>
                         <SelectContent>
-                          <SelectItem value="all" className="text-xs">Todos os Clientes</SelectItem>
-                          {clients.map(c => (
+                          <SelectItem value="all" className="text-xs">
+                            Todos os Clientes
+                          </SelectItem>
+                          {clients.map((c) => (
                             <SelectItem key={c.id} value={c.id} className="text-xs">
                               {c.company || c.name}
                             </SelectItem>
@@ -673,31 +871,49 @@ export function JobsBoard({
 
                     {/* Prioridade */}
                     <div className="space-y-1">
-                      <label className="text-[10px] uppercase font-mono-kasa tracking-wider text-muted-foreground block">Prioridade</label>
+                      <label className="text-[10px] uppercase font-mono-kasa tracking-wider text-muted-foreground block">
+                        Prioridade
+                      </label>
                       <Select value={priorityFilter} onValueChange={setPriorityFilter}>
                         <SelectTrigger className="h-8 text-xs font-mono-kasa bg-muted/20 border-border/60 rounded-md">
                           <SelectValue placeholder="Prioridade" />
                         </SelectTrigger>
                         <SelectContent>
-                          <SelectItem value="all" className="text-xs font-mono-kasa">Todas</SelectItem>
-                          <SelectItem value="high" className="text-xs font-mono-kasa">Alta</SelectItem>
-                          <SelectItem value="normal" className="text-xs font-mono-kasa">Normal</SelectItem>
-                          <SelectItem value="low" className="text-xs font-mono-kasa">Baixa</SelectItem>
+                          <SelectItem value="all" className="text-xs font-mono-kasa">
+                            Todas
+                          </SelectItem>
+                          <SelectItem value="high" className="text-xs font-mono-kasa">
+                            Alta
+                          </SelectItem>
+                          <SelectItem value="normal" className="text-xs font-mono-kasa">
+                            Normal
+                          </SelectItem>
+                          <SelectItem value="low" className="text-xs font-mono-kasa">
+                            Baixa
+                          </SelectItem>
                         </SelectContent>
                       </Select>
                     </div>
 
                     {/* Status */}
                     <div className="space-y-1">
-                      <label className="text-[10px] uppercase font-mono-kasa tracking-wider text-muted-foreground block">Status</label>
+                      <label className="text-[10px] uppercase font-mono-kasa tracking-wider text-muted-foreground block">
+                        Status
+                      </label>
                       <Select value={statusFilter} onValueChange={setStatusFilter}>
                         <SelectTrigger className="h-8 text-xs font-mono-kasa bg-muted/20 border-border/60 rounded-md">
                           <SelectValue placeholder="Status" />
                         </SelectTrigger>
                         <SelectContent>
-                          <SelectItem value="all" className="text-xs font-mono-kasa">Todos (exibe concluídos)</SelectItem>
-                          <SelectItem value="active" className="text-xs font-mono-kasa">Apenas Ativos (esconde concluídos)</SelectItem>
-                          <SelectItem value="done" className="text-xs font-mono-kasa">Apenas Concluídos</SelectItem>
+                          <SelectItem value="all" className="text-xs font-mono-kasa">
+                            Todos (exibe concluídos)
+                          </SelectItem>
+                          <SelectItem value="active" className="text-xs font-mono-kasa">
+                            Apenas Ativos (esconde concluídos)
+                          </SelectItem>
+                          <SelectItem value="done" className="text-xs font-mono-kasa">
+                            Apenas Concluídos
+                          </SelectItem>
                           {Object.entries(JOB_STATUS_LABELS).map(([key, value]) => (
                             <SelectItem key={key} value={key} className="text-xs font-mono-kasa">
                               {value.label}
@@ -710,18 +926,26 @@ export function JobsBoard({
                     {/* Período */}
                     {showPeriodFilter && (
                       <div className="space-y-1">
-                        <label className="text-[10px] uppercase font-mono-kasa tracking-wider text-muted-foreground block">Período</label>
+                        <label className="text-[10px] uppercase font-mono-kasa tracking-wider text-muted-foreground block">
+                          Período
+                        </label>
                         <Select value={period} onValueChange={setPeriod}>
                           <SelectTrigger className="h-8 text-xs font-mono-kasa bg-muted/20 border-border/60 rounded-md">
                             <SelectValue placeholder="Período" />
                           </SelectTrigger>
                           <SelectContent>
-                            <SelectItem value="all" className="text-xs font-mono-kasa">Todos os Períodos</SelectItem>
-                            {availablePeriods.map(p => {
-                              const [year, month] = p.split('-');
+                            <SelectItem value="all" className="text-xs font-mono-kasa">
+                              Todos os Períodos
+                            </SelectItem>
+                            {availablePeriods.map((p) => {
+                              const [year, month] = p.split("-");
                               const date = new Date(parseInt(year), parseInt(month) - 1);
                               const label = format(date, "MMMM yyyy", { locale: ptBR });
-                              return <SelectItem key={p} value={p} className="text-xs font-mono-kasa">{label.charAt(0).toUpperCase() + label.slice(1)}</SelectItem>;
+                              return (
+                                <SelectItem key={p} value={p} className="text-xs font-mono-kasa">
+                                  {label.charAt(0).toUpperCase() + label.slice(1)}
+                                </SelectItem>
+                              );
                             })}
                           </SelectContent>
                         </Select>
@@ -733,7 +957,7 @@ export function JobsBoard({
             </Popover>
 
             <Button
-              onClick={() => setNewStage(stages[0] || null)}
+              onClick={openNewJob}
               className="h-8 px-2.5 sm:px-3 gap-1.5 bg-foreground text-background hover:bg-foreground/90 font-mono-kasa text-xs font-medium rounded-md shadow-xs"
             >
               <Plus className="size-3.5" />
@@ -743,6 +967,13 @@ export function JobsBoard({
         </div>
       </div>
 
+      {jobsQueryError && (
+        <div className="mx-4 sm:mx-6 lg:mx-10 mb-4 rounded-lg border border-destructive/30 bg-destructive/5 px-3 py-2 text-xs text-destructive">
+          Não foi possível carregar os jobs.{" "}
+          {jobsError instanceof Error ? jobsError.message : "Tente atualizar a página."}
+        </div>
+      )}
+
       {viewMode === "kanban" ? (
         <div className="flex-1 overflow-x-auto px-4 sm:px-6 lg:px-10 pb-10 scroll-smooth snap-x">
           <DndContext sensors={sensors} onDragStart={onDragStart} onDragEnd={onDragEnd}>
@@ -750,14 +981,24 @@ export function JobsBoard({
               {stages.map((stage) => {
                 const cards = byStage.get(stage.id) ?? [];
                 return (
-                  <Column key={stage.id} stage={stage} count={cards.length} onAdd={() => setNewStage(stage)}>
+                  <Column
+                    key={stage.id}
+                    stage={stage}
+                    count={cards.length}
+                    onAdd={() => openNewJob()}
+                  >
                     {cards.map((j: Job) => (
                       <JobCard
                         key={j.id}
                         job={j}
                         profiles={profiles}
                         nextResponsibleMap={nextResponsibleMap}
-                        onClick={() => { setFocusedId(j.id); setOpenId(j.id); }}
+                        nextFreelancerMap={nextFreelancerMap}
+                        freelancers={freelancers}
+                        onClick={() => {
+                          setFocusedId(j.id);
+                          setOpenId(j.id);
+                        }}
                         queryKey={queryKey}
                         focused={focusedId === j.id}
                       />
@@ -766,7 +1007,18 @@ export function JobsBoard({
                 );
               })}
             </div>
-            <DragOverlay>{activeJob ? <JobCardInner job={activeJob} profiles={profiles} nextResponsibleMap={nextResponsibleMap} dragging /> : null}</DragOverlay>
+            <DragOverlay>
+              {activeJob ? (
+                <JobCardInner
+                  job={activeJob}
+                  profiles={profiles}
+                  nextResponsibleMap={nextResponsibleMap}
+                  nextFreelancerMap={nextFreelancerMap}
+                  freelancers={freelancers}
+                  dragging
+                />
+              ) : null}
+            </DragOverlay>
           </DndContext>
         </div>
       ) : (
@@ -783,17 +1035,27 @@ export function JobsBoard({
                 const mainRespId = (j as any).main_responsible_id || j.assignee_id;
                 const mainResp = profiles.find((p) => p.id === mainRespId);
                 const ballPersonId = nextResponsibleMap.get(j.id);
-                const ballPerson = ballPersonId ? profiles.find((p) => p.id === ballPersonId) : null;
+                const ballPerson = ballPersonId
+                  ? profiles.find((p) => p.id === ballPersonId)
+                  : null;
+                const freelancer = nextFreelancerForJob(j.id);
                 const isDone = !!j.done_at || j.status === "done";
                 const progress = (j as any).progress_percentage || 0;
                 const totalSteps = (j as any).total_steps || 0;
                 const completedSteps = (j as any).completed_steps || 0;
 
-                const due = j.due_date ? new Date(j.due_date).getTime() : null;
-                const now = Date.now();
-                const daysLeft = due ? Math.ceil((due - now) / 86400000) : null;
-                const isOverdue = due ? due < now && !isDone : false;
-                const coverUrl = (j as any).editorial_posts?.cover_url || (j as any).cover_url;
+                const deadline = calculateJobDeadline({
+                  dueDate: j.due_date,
+                  createdAt: j.created_at,
+                  isDone,
+                });
+                const deadlineStyles = getJobDeadlineStyles(deadline.state);
+                const contentMetadata = getJobContentMetadata(j as any);
+                const displayTitle = getJobDisplayTitle(j as any);
+                const coverUrl =
+                  ((j as any).custom_fields as any)?.cover_url ||
+                  (j as any).editorial_posts?.cover_url ||
+                  (j as any).cover_url;
 
                 return (
                   <div
@@ -807,9 +1069,9 @@ export function JobsBoard({
                   >
                     {coverUrl && (
                       <div className="-mx-3.5 -mt-3.5 mb-1 aspect-[21/9] w-[calc(100%+1.75rem)] overflow-hidden border-b border-border/40 relative bg-muted/20">
-                        <StorageImage
+                        <StorageImage thumbWidth={640}
                           src={coverUrl}
-                          alt={j.title}
+                          alt={displayTitle}
                           className="size-full object-cover"
                         />
                       </div>
@@ -817,11 +1079,31 @@ export function JobsBoard({
                     <div className="flex items-start justify-between gap-2">
                       <div className="min-w-0 flex-1">
                         <span className="font-semibold text-xs leading-snug text-foreground block truncate">
-                          {j.title}
+                          {displayTitle}
                         </span>
+                        {(contentMetadata.socialNetwork || contentMetadata.contentFormat) && (
+                          <div className="flex flex-wrap items-center gap-1.5 mt-1">
+                            {contentMetadata.socialNetwork && (
+                              <span className="inline-flex items-center gap-1 text-[10px] text-muted-foreground">
+                                <SocialIcon network={contentMetadata.socialNetwork} size={13} />
+                                {getSocialNetworkLabel(contentMetadata.socialNetwork)}
+                              </span>
+                            )}
+                            {contentMetadata.contentFormat && (
+                              <Badge
+                                variant="secondary"
+                                className="h-5 px-1.5 text-[10px] font-normal"
+                              >
+                                {getJobContentFormatLabel(contentMetadata.contentFormat)}
+                              </Badge>
+                            )}
+                          </div>
+                        )}
                         <div className="flex items-center gap-1.5 mt-1 text-[11px] font-mono-kasa text-muted-foreground">
                           <span className="truncate max-w-[160px] text-foreground/80 font-medium">
-                            {(j as any).clients?.company || (j as any).clients?.name || "Sem Cliente"}
+                            {(j as any).clients?.company ||
+                              (j as any).clients?.name ||
+                              "Sem Cliente"}
                           </span>
                           {(j as any).projects?.name && (
                             <>
@@ -855,7 +1137,9 @@ export function JobsBoard({
                     {totalSteps > 0 && (
                       <div className="space-y-1">
                         <div className="flex justify-between text-[10px] font-mono-kasa tabular-nums text-muted-foreground">
-                          <span>{completedSteps}/{totalSteps} etapas</span>
+                          <span>
+                            {completedSteps}/{totalSteps} etapas
+                          </span>
                           <span>{progress}%</span>
                         </div>
                         <Progress value={progress} className="h-1 bg-muted/40" />
@@ -870,7 +1154,9 @@ export function JobsBoard({
                             <Avatar className="size-4 shrink-0">
                               <AvatarImage src={mainResp.avatar_url || ""} />
                               <AvatarFallback className="text-[8px] font-mono-kasa">
-                                {(mainResp.display_name || mainResp.full_name || "?").charAt(0).toUpperCase()}
+                                {(mainResp.display_name || mainResp.full_name || "?")
+                                  .charAt(0)
+                                  .toUpperCase()}
                               </AvatarFallback>
                             </Avatar>
                             <span className="truncate max-w-[90px] text-foreground font-medium text-[10px]">
@@ -882,16 +1168,24 @@ export function JobsBoard({
                         )}
 
                         {ballPerson && ballPersonId !== mainRespId && (
-                          <div className="flex items-center gap-1 shrink-0">
-                            <span className="text-[9px] text-muted-foreground/40 leading-none select-none">→</span>
+                          <div
+                            className="flex items-center gap-1 shrink-0"
+                            title={`Etapa atual com: ${ballPerson.display_name || ballPerson.full_name}`}
+                          >
+                            <span className="text-[9px] text-muted-foreground/40 leading-none select-none">
+                              →
+                            </span>
                             <Avatar className="size-3.5 shrink-0 border border-amber-500/40 bg-amber-500/10 ring-1 ring-amber-500/20">
                               <AvatarImage src={ballPerson.avatar_url || ""} />
                               <AvatarFallback className="text-[7px] font-mono-kasa font-medium text-amber-600 dark:text-amber-400">
-                                {(ballPerson.display_name || ballPerson.full_name || "?").charAt(0).toUpperCase()}
+                                {(ballPerson.display_name || ballPerson.full_name || "?")
+                                  .charAt(0)
+                                  .toUpperCase()}
                               </AvatarFallback>
                             </Avatar>
                           </div>
                         )}
+                        <FreelancerBadge freelancer={freelancer} />
                       </div>
 
                       {/* Prazo */}
@@ -899,20 +1193,20 @@ export function JobsBoard({
                         <span
                           className={cn(
                             "text-[10px] font-mono-kasa tabular-nums px-1.5 py-0.5 rounded border inline-block",
-                            isDone
-                              ? "text-muted-foreground border-border/40 bg-muted/10"
-                              : isOverdue
-                              ? "text-rose-500 border-rose-500/30 bg-rose-500/10 font-semibold"
-                              : "text-muted-foreground border-border/60 bg-muted/20"
+                            deadlineStyles.text,
+                            deadlineStyles.border,
+                            deadlineStyles.background,
+                            deadline.isOverdue && "font-semibold",
                           )}
                         >
-                          {isDone
-                            ? "Concluído"
-                            : isOverdue
-                            ? `Atrasado ${Math.abs(daysLeft!)}d`
-                            : daysLeft === 0
-                            ? "Hoje"
-                            : `${daysLeft}d restantes`}
+                          <span className="block">Prazo {formatJobDueDate(j.due_date)}</span>
+                          <span className="block">{deadline.label}</span>
+                          <span className="mt-1 block h-0.5 w-full overflow-hidden rounded-full bg-background/60">
+                            <span
+                              className={cn("block h-full rounded-full", deadlineStyles.bar)}
+                              style={{ width: `${deadline.usedPercent}%` }}
+                            />
+                          </span>
                         </span>
                       ) : (
                         <span className="text-[10px] text-muted-foreground/60">—</span>
@@ -930,25 +1224,37 @@ export function JobsBoard({
               <table className="w-full text-left text-xs border-collapse">
                 <thead>
                   <tr className="border-b border-border/60 bg-muted/30 text-[10px] font-mono-kasa uppercase tracking-wider text-muted-foreground select-none">
-                    <th className="py-2.5 px-3 font-semibold cursor-pointer hover:text-foreground" onClick={() => handleSort("title")}>
+                    <th
+                      className="py-2.5 px-3 font-semibold cursor-pointer hover:text-foreground"
+                      onClick={() => handleSort("title")}
+                    >
                       <div className="flex items-center gap-1">
                         <span>Job / Tarefa</span>
                         <ArrowUpDown className="size-2.5" />
                       </div>
                     </th>
-                    <th className="py-2.5 px-3 font-semibold cursor-pointer hover:text-foreground" onClick={() => handleSort("client")}>
+                    <th
+                      className="py-2.5 px-3 font-semibold cursor-pointer hover:text-foreground"
+                      onClick={() => handleSort("client")}
+                    >
                       <div className="flex items-center gap-1">
                         <span>Cliente / Projeto</span>
                         <ArrowUpDown className="size-2.5" />
                       </div>
                     </th>
-                    <th className="py-2.5 px-3 font-semibold cursor-pointer hover:text-foreground" onClick={() => handleSort("stage")}>
+                    <th
+                      className="py-2.5 px-3 font-semibold cursor-pointer hover:text-foreground"
+                      onClick={() => handleSort("stage")}
+                    >
                       <div className="flex items-center gap-1">
                         <span>Etapa</span>
                         <ArrowUpDown className="size-2.5" />
                       </div>
                     </th>
-                    <th className="py-2.5 px-3 font-semibold cursor-pointer hover:text-foreground" onClick={() => handleSort("priority")}>
+                    <th
+                      className="py-2.5 px-3 font-semibold cursor-pointer hover:text-foreground"
+                      onClick={() => handleSort("priority")}
+                    >
                       <div className="flex items-center gap-1">
                         <span>Prioridade</span>
                         <ArrowUpDown className="size-2.5" />
@@ -956,7 +1262,10 @@ export function JobsBoard({
                     </th>
                     <th className="py-2.5 px-3 font-semibold">Responsável</th>
                     <th className="py-2.5 px-3 font-semibold">Progresso</th>
-                    <th className="py-2.5 px-3 font-semibold cursor-pointer hover:text-foreground" onClick={() => handleSort("due_date")}>
+                    <th
+                      className="py-2.5 px-3 font-semibold cursor-pointer hover:text-foreground"
+                      onClick={() => handleSort("due_date")}
+                    >
                       <div className="flex items-center gap-1">
                         <span>Prazo</span>
                         <ArrowUpDown className="size-2.5" />
@@ -967,7 +1276,10 @@ export function JobsBoard({
                 <tbody className="divide-y divide-border/40 font-sans">
                   {tableJobs.length === 0 ? (
                     <tr>
-                      <td colSpan={7} className="py-12 text-center text-muted-foreground font-mono-kasa text-xs">
+                      <td
+                        colSpan={7}
+                        className="py-12 text-center text-muted-foreground font-mono-kasa text-xs"
+                      >
                         Nenhum job encontrado para os filtros selecionados.
                       </td>
                     </tr>
@@ -977,21 +1289,31 @@ export function JobsBoard({
                       const mainRespId = (j as any).main_responsible_id || j.assignee_id;
                       const mainResp = profiles.find((p) => p.id === mainRespId);
                       const ballPersonId = nextResponsibleMap.get(j.id);
-                      const ballPerson = ballPersonId ? profiles.find((p) => p.id === ballPersonId) : null;
+                      const ballPerson = ballPersonId
+                        ? profiles.find((p) => p.id === ballPersonId)
+                        : null;
+                      const freelancer = nextFreelancerForJob(j.id);
                       const isDone = !!j.done_at || j.status === "done";
                       const progress = (j as any).progress_percentage || 0;
                       const totalSteps = (j as any).total_steps || 0;
                       const completedSteps = (j as any).completed_steps || 0;
 
-                      // Deadline calculation
-                      const due = j.due_date ? new Date(j.due_date).getTime() : null;
-                      const now = Date.now();
-                      const daysLeft = due ? Math.ceil((due - now) / 86400000) : null;
-                      const isOverdue = due ? due < now && !isDone : false;
+                      const deadline = calculateJobDeadline({
+                        dueDate: j.due_date,
+                        createdAt: j.created_at,
+                        isDone,
+                      });
+                      const deadlineStyles = getJobDeadlineStyles(deadline.state);
+                      const contentMetadata = getJobContentMetadata(j as any);
+                      const displayTitle = getJobDisplayTitle(j as any);
 
                       // Thumbnail/Capa do job
-                      const scriptRow = Array.isArray((j as any).scripts) ? (j as any).scripts[0] : (j as any).scripts;
-                      const scriptImage = scriptRow?.script_scenes?.find((s: any) => !!s.reference_image_url)?.reference_image_url;
+                      const scriptRow = Array.isArray((j as any).scripts)
+                        ? (j as any).scripts[0]
+                        : (j as any).scripts;
+                      const scriptImage = scriptRow?.script_scenes?.find(
+                        (s: any) => !!s.reference_image_url,
+                      )?.reference_image_url;
 
                       const coverUrl =
                         ((j as any).custom_fields as any)?.cover_url ||
@@ -1002,7 +1324,7 @@ export function JobsBoard({
                           ? (j as any).job_attachments.find(
                               (att: any) =>
                                 att.file_type?.startsWith("image/") ||
-                                /\.(jpg|jpeg|png|webp|gif|svg)$/i.test(att.file_url || "")
+                                /\.(jpg|jpeg|png|webp|gif|svg)$/i.test(att.file_url || ""),
                             )?.file_url
                           : null);
 
@@ -1020,7 +1342,7 @@ export function JobsBoard({
                             <div className="flex items-center gap-2.5 min-w-0 max-w-[280px] lg:max-w-xs">
                               {coverUrl ? (
                                 <div className="size-8 rounded overflow-hidden shrink-0 border border-border/60 bg-muted/30">
-                                  <StorageImage
+                                  <StorageImage thumbWidth={640}
                                     src={coverUrl}
                                     alt=""
                                     className="size-full object-cover"
@@ -1032,7 +1354,33 @@ export function JobsBoard({
                                   style={{ background: priorityColor(j.priority) }}
                                 />
                               )}
-                              <span className="truncate group-hover:underline">{j.title}</span>
+                              <div className="min-w-0">
+                                <span className="truncate group-hover:underline block">
+                                  {displayTitle}
+                                </span>
+                                {(contentMetadata.socialNetwork ||
+                                  contentMetadata.contentFormat) && (
+                                  <div className="flex flex-wrap items-center gap-1.5 mt-1">
+                                    {contentMetadata.socialNetwork && (
+                                      <span className="inline-flex items-center gap-1 text-[10px] text-muted-foreground">
+                                        <SocialIcon
+                                          network={contentMetadata.socialNetwork}
+                                          size={13}
+                                        />
+                                        {getSocialNetworkLabel(contentMetadata.socialNetwork)}
+                                      </span>
+                                    )}
+                                    {contentMetadata.contentFormat && (
+                                      <Badge
+                                        variant="secondary"
+                                        className="h-5 px-1.5 text-[10px] font-normal"
+                                      >
+                                        {getJobContentFormatLabel(contentMetadata.contentFormat)}
+                                      </Badge>
+                                    )}
+                                  </div>
+                                )}
+                              </div>
                             </div>
                           </td>
 
@@ -1068,7 +1416,9 @@ export function JobsBoard({
                                 {stage.name}
                               </span>
                             ) : (
-                              <span className="text-[10px] text-muted-foreground font-mono-kasa">—</span>
+                              <span className="text-[10px] text-muted-foreground font-mono-kasa">
+                                —
+                              </span>
                             )}
                           </td>
 
@@ -1087,19 +1437,30 @@ export function JobsBoard({
                             <div className="flex items-center gap-1.5 text-[11px] text-muted-foreground font-mono-kasa">
                               {/* Dono Principal */}
                               {mainResp ? (
-                                <div className="flex items-center gap-1.5 min-w-0" title={`Dono do Job: ${mainResp.display_name || mainResp.full_name}`}>
+                                <div
+                                  className="flex items-center gap-1.5 min-w-0"
+                                  title={`Dono do Job: ${mainResp.display_name || mainResp.full_name}`}
+                                >
                                   <Avatar className="size-4 shrink-0">
                                     <AvatarImage src={mainResp.avatar_url || ""} />
                                     <AvatarFallback className="text-[8px] font-mono-kasa">
-                                      {(mainResp.display_name || mainResp.full_name || "?").charAt(0).toUpperCase()}
+                                      {(mainResp.display_name || mainResp.full_name || "?")
+                                        .charAt(0)
+                                        .toUpperCase()}
                                     </AvatarFallback>
                                   </Avatar>
                                   <span className="truncate max-w-[100px] text-foreground font-medium">
-                                    {(mainResp.display_name || mainResp.full_name || "").split(" ")[0]}
+                                    {
+                                      (mainResp.display_name || mainResp.full_name || "").split(
+                                        " ",
+                                      )[0]
+                                    }
                                   </span>
                                 </div>
                               ) : (
-                                <span className="text-[10px] font-mono-kasa text-muted-foreground/60">—</span>
+                                <span className="text-[10px] font-mono-kasa text-muted-foreground/60">
+                                  —
+                                </span>
                               )}
 
                               {/* Mini-Avatar Conectado da etapa atual */}
@@ -1108,15 +1469,20 @@ export function JobsBoard({
                                   className="flex items-center gap-1 shrink-0"
                                   title={`Dono: ${mainResp?.display_name || mainResp?.full_name} → Etapa atual com: ${ballPerson.display_name || ballPerson.full_name}`}
                                 >
-                                  <span className="text-[10px] text-muted-foreground/40 leading-none select-none">→</span>
+                                  <span className="text-[10px] text-muted-foreground/40 leading-none select-none">
+                                    →
+                                  </span>
                                   <Avatar className="size-3.5 shrink-0 border border-amber-500/40 bg-amber-500/10 ring-1 ring-amber-500/20">
                                     <AvatarImage src={ballPerson.avatar_url || ""} />
                                     <AvatarFallback className="text-[7px] font-mono-kasa font-medium text-amber-600 dark:text-amber-400">
-                                      {(ballPerson.display_name || ballPerson.full_name || "?").charAt(0).toUpperCase()}
+                                      {(ballPerson.display_name || ballPerson.full_name || "?")
+                                        .charAt(0)
+                                        .toUpperCase()}
                                     </AvatarFallback>
                                   </Avatar>
                                 </div>
                               )}
+                              <FreelancerBadge freelancer={freelancer} />
                             </div>
                           </td>
 
@@ -1130,7 +1496,9 @@ export function JobsBoard({
                                 </span>
                               </div>
                             ) : (
-                              <span className="text-[10px] font-mono-kasa text-muted-foreground/60">—</span>
+                              <span className="text-[10px] font-mono-kasa text-muted-foreground/60">
+                                —
+                              </span>
                             )}
                           </td>
 
@@ -1140,23 +1508,25 @@ export function JobsBoard({
                               <span
                                 className={cn(
                                   "text-[10px] font-mono-kasa tabular-nums px-1.5 py-0.5 rounded border inline-block",
-                                  isDone
-                                    ? "text-muted-foreground border-border/40 bg-muted/10"
-                                    : isOverdue
-                                    ? "text-rose-500 border-rose-500/30 bg-rose-500/10 font-semibold"
-                                    : "text-muted-foreground border-border/60 bg-muted/20"
+                                  deadlineStyles.text,
+                                  deadlineStyles.border,
+                                  deadlineStyles.background,
+                                  deadline.isOverdue && "font-semibold",
                                 )}
                               >
-                                {isDone
-                                  ? "Concluído"
-                                  : isOverdue
-                                  ? `Atrasado ${Math.abs(daysLeft!)}d`
-                                  : daysLeft === 0
-                                  ? "Hoje"
-                                  : `${daysLeft}d restantes`}
+                                <span className="block">Prazo {formatJobDueDate(j.due_date)}</span>
+                                <span className="block">{deadline.label}</span>
+                                <span className="mt-1 block h-0.5 w-full overflow-hidden rounded-full bg-background/60">
+                                  <span
+                                    className={cn("block h-full rounded-full", deadlineStyles.bar)}
+                                    style={{ width: `${deadline.usedPercent}%` }}
+                                  />
+                                </span>
                               </span>
                             ) : (
-                              <span className="text-[10px] font-mono-kasa text-muted-foreground/60">—</span>
+                              <span className="text-[10px] font-mono-kasa text-muted-foreground/60">
+                                —
+                              </span>
                             )}
                           </td>
                         </tr>
@@ -1176,16 +1546,14 @@ export function JobsBoard({
         onOpenChange={(o) => !o && setNewStage(null)}
         defaultProjectId={projectId}
         defaultClientId={clientId ?? initialClientId}
-        defaultPeriod={period !== 'all' ? period : undefined}
+        defaultPeriod={period !== "all" ? period : undefined}
         defaultLaunchProductId={initialLaunchProductId}
         lockLaunchProduct={!!initialLaunchProductId}
       />
       <JobSheet job={openJob} stages={stages} onClose={() => setOpenId(null)} />
     </div>
   );
-
 }
-
 
 function Column({
   stage,
@@ -1214,7 +1582,9 @@ function Column({
       <div className="flex items-center justify-between mb-2.5 px-1">
         <div className="flex items-center gap-2 min-w-0">
           <span className="size-2 rounded-full shrink-0" style={{ background: stage.color }} />
-          <span className="font-medium text-xs tracking-tight text-foreground truncate">{stage.name}</span>
+          <span className="font-medium text-xs tracking-tight text-foreground truncate">
+            {stage.name}
+          </span>
           <span className="text-[10px] font-mono-kasa tabular-nums px-1.5 py-0.2 rounded bg-muted/30 border border-border/60 text-muted-foreground">
             {count}
           </span>
@@ -1242,7 +1612,7 @@ function Column({
         ref={setNodeRef}
         className={cn(
           "flex-1 rounded-lg border border-border/60 p-2 space-y-2 transition-colors min-h-[160px]",
-          isOver ? "border-foreground/40 bg-muted/20" : "bg-muted/10"
+          isOver ? "border-foreground/40 bg-muted/20" : "bg-muted/10",
         )}
       >
         {children}
@@ -1251,11 +1621,29 @@ function Column({
   );
 }
 
-function JobCard({ job, profiles, nextResponsibleMap, onClick, queryKey, focused }: { job: Job; profiles: any[]; nextResponsibleMap?: Map<string, string>; onClick: () => void; queryKey: any[]; focused?: boolean }) {
+function JobCard({
+  job,
+  profiles,
+  nextResponsibleMap,
+  nextFreelancerMap,
+  freelancers,
+  onClick,
+  queryKey,
+  focused,
+}: {
+  job: Job;
+  profiles: any[];
+  nextResponsibleMap?: Map<string, string>;
+  nextFreelancerMap?: Map<string, string>;
+  freelancers?: Partner[];
+  onClick: () => void;
+  queryKey: any[];
+  focused?: boolean;
+}) {
   const { attributes, listeners, setNodeRef, isDragging } = useDraggable({ id: job.id });
   const qc = useQueryClient();
 
-  const isOptimistic = job.id.startsWith('temp-');
+  const isOptimistic = job.id.startsWith("temp-");
 
   const delMut = useMutation({
     mutationFn: () => deleteJob(job.id),
@@ -1290,7 +1678,7 @@ function JobCard({ job, profiles, nextResponsibleMap, onClick, queryKey, focused
         "relative group rounded-lg",
         isDragging ? "opacity-30" : "",
         isOptimistic ? "opacity-60" : "",
-        focused ? "ring-2 ring-primary ring-offset-2 ring-offset-background" : ""
+        focused ? "ring-2 ring-primary ring-offset-2 ring-offset-background" : "",
       )}
     >
       <div
@@ -1300,7 +1688,13 @@ function JobCard({ job, profiles, nextResponsibleMap, onClick, queryKey, focused
         onClick={() => !isOptimistic && onClick()}
         className={isOptimistic ? "cursor-wait" : "cursor-grab active:cursor-grabbing"}
       >
-        <JobCardInner job={job} profiles={profiles} nextResponsibleMap={nextResponsibleMap} />
+        <JobCardInner
+          job={job}
+          profiles={profiles}
+          nextResponsibleMap={nextResponsibleMap}
+          nextFreelancerMap={nextFreelancerMap}
+          freelancers={freelancers}
+        />
       </div>
       {!isOptimistic && (
         <div className="absolute top-1.5 right-1.5 flex items-center gap-1 opacity-0 group-hover:opacity-100 transition-opacity z-10">
@@ -1335,55 +1729,47 @@ function JobCard({ job, profiles, nextResponsibleMap, onClick, queryKey, focused
   );
 }
 
-function JobCardInner({ job, profiles = [], nextResponsibleMap, dragging }: { job: Job; profiles?: any[]; nextResponsibleMap?: Map<string, string>; dragging?: boolean }) {
+function JobCardInner({
+  job,
+  profiles = [],
+  nextResponsibleMap,
+  nextFreelancerMap,
+  freelancers = [],
+  dragging,
+}: {
+  job: Job;
+  profiles?: any[];
+  nextResponsibleMap?: Map<string, string>;
+  nextFreelancerMap?: Map<string, string>;
+  freelancers?: Partner[];
+  dragging?: boolean;
+}) {
   const navigate = useNavigate();
   const progress = (job as any).progress_percentage || 0;
   const totalSteps = (job as any).total_steps || 0;
   const completedSteps = (job as any).completed_steps || 0;
   const mainRespId = (job as any).main_responsible_id || job.assignee_id;
-  const mainResp = profiles.find(p => p.id === mainRespId);
+  const mainResp = profiles.find((p) => p.id === mainRespId);
   const mainRespName = mainResp?.display_name || mainResp?.full_name;
 
   const ballPersonId = nextResponsibleMap?.get(job.id);
-  const ballPerson = ballPersonId ? profiles.find(p => p.id === ballPersonId) : null;
+  const ballPerson = ballPersonId ? profiles.find((p) => p.id === ballPersonId) : null;
   const ballPersonName = ballPerson?.display_name || ballPerson?.full_name;
+  const freelancerId = nextFreelancerMap?.get(job.id);
+  const freelancer = freelancers.find((partner) => partner.id === freelancerId);
 
-  // Deadline health: based on remaining time vs total window (created_at -> due_date)
-  const deadline = useMemo(() => {
-    if (!job.due_date) return null;
-    const due = new Date(job.due_date).getTime();
-    const now = Date.now();
-    const created = job.created_at ? new Date(job.created_at).getTime() : now - 7 * 86400000;
-    const isDone = !!job.done_at;
-    const msLeft = due - now;
-    const daysLeft = Math.ceil(msLeft / 86400000);
-    const total = Math.max(due - created, 86400000);
-    const elapsed = Math.min(Math.max(now - created, 0), total);
-    const usedPct = Math.round((elapsed / total) * 100);
-
-    let color = "bg-emerald-500";
-    let textColor = "text-emerald-600";
-    let label = `${daysLeft}d restantes`;
-
-    if (isDone) {
-      color = "bg-emerald-500/40";
-      textColor = "text-foreground/50";
-      label = "Concluído";
-    } else if (msLeft < 0) {
-      color = "bg-rose-500";
-      textColor = "text-rose-500";
-      const overdue = Math.abs(daysLeft);
-      label = overdue === 0 ? "Vence hoje" : `Atrasado ${overdue}d`;
-    } else if (usedPct >= 75 || daysLeft <= 1) {
-      color = "bg-rose-500";
-      textColor = "text-rose-500";
-    } else if (usedPct >= 50 || daysLeft <= 3) {
-      color = "bg-amber-500";
-      textColor = "text-amber-600";
-    }
-    return { color, textColor, label, usedPct: Math.min(usedPct, 100), isDone, isOverdue: msLeft < 0 && !isDone };
-  }, [job.due_date, job.created_at, job.done_at]);
-
+  const deadline = useMemo(
+    () =>
+      calculateJobDeadline({
+        dueDate: job.due_date,
+        createdAt: job.created_at,
+        isDone: !!job.done_at || job.status === "done",
+      }),
+    [job.due_date, job.created_at, job.done_at, job.status],
+  );
+  const deadlineStyles = getJobDeadlineStyles(deadline.state);
+  const contentMetadata = useMemo(() => getJobContentMetadata(job as any), [job]);
+  const displayTitle = useMemo(() => getJobDisplayTitle(job as any), [job]);
 
   const coverUrl = useMemo(() => {
     // 1. Capa explicitamente selecionada no Job (via custom_fields)
@@ -1403,7 +1789,7 @@ function JobCardInner({ job, profiles = [], nextResponsibleMap, dragging }: { jo
     const script = Array.isArray(scripts) ? scripts[0] : scripts;
     if (script?.script_scenes && Array.isArray(script.script_scenes)) {
       const sortedScenes = [...script.script_scenes].sort(
-        (a, b) => (a.scene_number ?? 0) - (b.scene_number ?? 0)
+        (a, b) => (a.scene_number ?? 0) - (b.scene_number ?? 0),
       );
       const sceneWithImage = sortedScenes.find((s) => !!s.reference_image_url);
       if (sceneWithImage?.reference_image_url) return sceneWithImage.reference_image_url;
@@ -1415,7 +1801,7 @@ function JobCardInner({ job, profiles = [], nextResponsibleMap, dragging }: { jo
       const imgAtt = attachments.find(
         (att) =>
           att.file_type?.startsWith("image/") ||
-          /\.(jpg|jpeg|png|webp|gif|svg)$/i.test(att.file_url || "")
+          /\.(jpg|jpeg|png|webp|gif|svg)$/i.test(att.file_url || ""),
       );
       if (imgAtt?.file_url) return imgAtt.file_url;
     }
@@ -1427,17 +1813,17 @@ function JobCardInner({ job, profiles = [], nextResponsibleMap, dragging }: { jo
     <div
       className={cn(
         "bg-card border border-border/60 rounded-lg p-3 hover:border-border transition relative overflow-hidden group/card shadow-xs",
-        dragging ? "shadow-xl rotate-1 opacity-90" : ""
+        dragging ? "shadow-xl rotate-1 opacity-90" : "",
       )}
       style={{
-        borderLeft: `3px solid ${priorityColor(job.priority)}`
+        borderLeft: `3px solid ${priorityColor(job.priority)}`,
       }}
     >
       {coverUrl && (
         <div className="relative -mx-3 -mt-3 mb-2.5 aspect-[16/9] overflow-hidden rounded-t-lg bg-muted/30 border-b border-border/40">
-          <StorageImage
+          <StorageImage thumbWidth={640}
             src={coverUrl}
-            alt={job.title}
+            alt={displayTitle}
             className="w-full h-full object-cover group-hover/card:scale-105 transition-transform duration-300"
             onError={(e) => {
               (e.currentTarget.parentElement as HTMLElement)?.classList.add("hidden");
@@ -1449,16 +1835,30 @@ function JobCardInner({ job, profiles = [], nextResponsibleMap, dragging }: { jo
         <div className="flex items-start justify-between gap-2">
           <div className="min-w-0 w-full">
             <div className="font-semibold text-xs leading-snug truncate text-foreground group-hover/card:underline">
-              {job.title}
+              {displayTitle}
             </div>
+
+            {(contentMetadata.socialNetwork || contentMetadata.contentFormat) && (
+              <div className="flex flex-wrap items-center gap-1.5 mt-1.5">
+                {contentMetadata.socialNetwork && (
+                  <span className="inline-flex items-center gap-1 text-[10px] text-muted-foreground">
+                    <SocialIcon network={contentMetadata.socialNetwork} size={13} />
+                    {getSocialNetworkLabel(contentMetadata.socialNetwork)}
+                  </span>
+                )}
+                {contentMetadata.contentFormat && (
+                  <Badge variant="secondary" className="h-5 px-1.5 text-[10px] font-normal">
+                    {getJobContentFormatLabel(contentMetadata.contentFormat)}
+                  </Badge>
+                )}
+              </div>
+            )}
 
             <div className="flex flex-wrap items-center gap-1.5 mt-1.5">
               {job.project_id && (
                 <div className="inline-flex items-center gap-1 px-1.5 py-0.5 bg-muted/30 text-muted-foreground border border-border/60 rounded text-[10px] font-mono-kasa max-w-full overflow-hidden">
                   <FolderKanban className="size-2.5 shrink-0" />
-                  <span className="truncate">
-                    {(job as any).projects?.name || "Projeto"}
-                  </span>
+                  <span className="truncate">{(job as any).projects?.name || "Projeto"}</span>
                 </div>
               )}
 
@@ -1466,7 +1866,9 @@ function JobCardInner({ job, profiles = [], nextResponsibleMap, dragging }: { jo
                 data-testid="client-link"
                 className={cn(
                   "inline-flex items-center gap-1 text-[11px] font-mono-kasa transition-colors",
-                  job.client_id ? "text-muted-foreground hover:text-foreground cursor-pointer" : "text-muted-foreground/60"
+                  job.client_id
+                    ? "text-muted-foreground hover:text-foreground cursor-pointer"
+                    : "text-muted-foreground/60",
                 )}
                 onClick={(e) => {
                   if (job.client_id) {
@@ -1474,23 +1876,23 @@ function JobCardInner({ job, profiles = [], nextResponsibleMap, dragging }: { jo
                     e.stopPropagation();
                     navigate({
                       to: "/clientes/$clientId",
-                      params: { clientId: job.client_id }
+                      params: { clientId: job.client_id },
                     });
                   }
                 }}
               >
-                 {(job as any).clients?.logo_url ? (
-                   <StorageImage
-                     src={(job as any).clients.logo_url}
-                     alt=""
-                     className="size-3.5 shrink-0 rounded object-cover border border-border/40"
-                   />
-                 ) : (
-                   <Building2 className="size-3 shrink-0 opacity-60" />
-                 )}
-                 <span className="truncate">
-                   {(job as any).clients?.company || (job as any).clients?.name || "Sem Cliente"}
-                 </span>
+                {(job as any).clients?.logo_url ? (
+                  <StorageImage thumbWidth={640}
+                    src={(job as any).clients.logo_url}
+                    alt=""
+                    className="size-3.5 shrink-0 rounded object-cover border border-border/40"
+                  />
+                ) : (
+                  <Building2 className="size-3 shrink-0 opacity-60" />
+                )}
+                <span className="truncate">
+                  {(job as any).clients?.company || (job as any).clients?.name || "Sem Cliente"}
+                </span>
               </div>
             </div>
           </div>
@@ -1500,7 +1902,9 @@ function JobCardInner({ job, profiles = [], nextResponsibleMap, dragging }: { jo
         {totalSteps > 0 && (
           <div className="space-y-1">
             <div className="flex justify-between text-[10px] font-mono-kasa tabular-nums text-muted-foreground">
-              <span>{completedSteps}/{totalSteps} etapas</span>
+              <span>
+                {completedSteps}/{totalSteps} etapas
+              </span>
               <span>{progress}%</span>
             </div>
             <Progress value={progress} className="h-1 bg-muted/40" />
@@ -1517,13 +1921,17 @@ function JobCardInner({ job, profiles = [], nextResponsibleMap, dragging }: { jo
                   "size-5 rounded-full overflow-hidden flex items-center justify-center shrink-0 border",
                   mainResp
                     ? "border-border/60 bg-muted/30"
-                    : "border-dashed border-border/60 bg-muted/20"
+                    : "border-dashed border-border/60 bg-muted/20",
                 )}
                 title={mainRespName ? `Dono do Job: ${mainRespName}` : "Sem dono definido"}
               >
                 {mainResp ? (
                   mainResp.avatar_url ? (
-                    <StorageImage src={mainResp.avatar_url} alt="" className="size-full object-cover" />
+                    <StorageImage thumbWidth={640}
+                      src={mainResp.avatar_url}
+                      alt=""
+                      className="size-full object-cover"
+                    />
                   ) : (
                     <span className="text-[8px] font-mono-kasa font-medium text-foreground">
                       {(mainRespName || "M").charAt(0).toUpperCase()}
@@ -1546,12 +1954,16 @@ function JobCardInner({ job, profiles = [], nextResponsibleMap, dragging }: { jo
                 className="flex items-center gap-1 shrink-0 text-muted-foreground/60"
                 title={`Dono: ${mainRespName} → Etapa atual com: ${ballPersonName}`}
               >
-                <span className="text-[10px] font-mono-kasa leading-none select-none text-muted-foreground/40">→</span>
-                <div
-                  className="size-4 rounded-full overflow-hidden flex items-center justify-center shrink-0 border border-amber-500/40 bg-amber-500/10 ring-1 ring-amber-500/20"
-                >
+                <span className="text-[10px] font-mono-kasa leading-none select-none text-muted-foreground/40">
+                  →
+                </span>
+                <div className="size-4 rounded-full overflow-hidden flex items-center justify-center shrink-0 border border-amber-500/40 bg-amber-500/10 ring-1 ring-amber-500/20">
                   {ballPerson.avatar_url ? (
-                    <StorageImage src={ballPerson.avatar_url} alt="" className="size-full object-cover" />
+                    <StorageImage thumbWidth={640}
+                      src={ballPerson.avatar_url}
+                      alt=""
+                      className="size-full object-cover"
+                    />
                   ) : (
                     <span className="text-[7px] font-mono-kasa font-medium text-amber-600 dark:text-amber-400">
                       {(ballPersonName || "A").charAt(0).toUpperCase()}
@@ -1560,17 +1972,28 @@ function JobCardInner({ job, profiles = [], nextResponsibleMap, dragging }: { jo
                 </div>
               </div>
             )}
+            <FreelancerBadge freelancer={freelancer} />
           </div>
 
           <div className="flex items-center gap-1.5 shrink-0 ml-auto">
-            {deadline && (
-              <span className={cn(
-                "text-[10px] font-mono-kasa tabular-nums px-1.5 py-0.5 rounded border whitespace-nowrap",
-                deadline.isOverdue
-                  ? "text-rose-500 border-rose-500/30 bg-rose-500/10 font-semibold"
-                  : "text-muted-foreground border-border/60 bg-muted/20"
-              )}>
-                {deadline.label}
+            {job.due_date && (
+              <span
+                className={cn(
+                  "text-[10px] font-mono-kasa tabular-nums px-1.5 py-0.5 rounded border whitespace-nowrap",
+                  deadlineStyles.text,
+                  deadlineStyles.border,
+                  deadlineStyles.background,
+                  deadline.isOverdue && "font-semibold",
+                )}
+              >
+                <span className="block">Prazo {formatJobDueDate(job.due_date)}</span>
+                <span className="block">{deadline.label}</span>
+                <span className="mt-1 block h-0.5 w-full overflow-hidden rounded-full bg-background/60">
+                  <span
+                    className={cn("block h-full rounded-full", deadlineStyles.bar)}
+                    style={{ width: `${deadline.usedPercent}%` }}
+                  />
+                </span>
               </span>
             )}
           </div>

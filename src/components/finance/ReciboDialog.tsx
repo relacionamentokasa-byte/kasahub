@@ -10,6 +10,7 @@ import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { Checkbox } from "@/components/ui/checkbox";
 import { brlForce as brl } from "@/lib/utils-format";
+import { descriptionToPlainText } from "@/lib/job-description";
 
 interface Props {
   open: boolean;
@@ -421,7 +422,7 @@ export function ReciboDialog({ open, onOpenChange, transaction }: Props) {
                             <span className="font-semibold block truncate">{job.title}</span>
                             {job.description && (
                               <p className="text-[11px] text-muted-foreground line-clamp-1 mt-0.5">
-                                {job.description}
+                                {descriptionToPlainText(job.description)}
                               </p>
                             )}
                           </div>
@@ -493,7 +494,7 @@ function buildHtml(d: {
               <td class="mono">${escape(x.number_display || "")}</td>
               <td>
                 <div class="dt">${escape(x.title || "")}</div>
-                ${x.description ? `<div class="dd">${escape(x.description)}</div>` : ""}
+                ${x.description ? `<div class="dd">${escape(descriptionToPlainText(x.description))}</div>` : ""}
               </td>
               <td class="r mono">${brlFmt(Number(x.value || 0))}</td>
             </tr>`).join("")}
@@ -532,7 +533,7 @@ function buildHtml(d: {
               <td class="mono" style="color: #6b7280;">${idx + 1}</td>
               <td>
                 <div class="dt">${escape(j.title || "")}</div>
-                ${j.description ? `<div class="dd">${escape(j.description)}</div>` : ""}
+                ${j.description ? `<div class="dd">${escape(descriptionToPlainText(j.description))}</div>` : ""}
               </td>
               <td class="r mono">${dateStr}</td>
             </tr>`;

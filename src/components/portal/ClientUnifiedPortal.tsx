@@ -20,6 +20,7 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { toast } from "sonner";
+import { descriptionToPlainText } from "@/lib/job-description";
 
 export interface UnifiedPortalProps {
   slug: string;
@@ -284,7 +285,6 @@ export function ClientUnifiedPortal({
             );
           })}
         </section>
-
       </main>
 
       {/* Modal de Detalhe / Pedido de Ajuste */}

@@ -2,6 +2,7 @@ import { Link, useRouterState } from "@tanstack/react-router";
 import {
   LayoutDashboard,
   KanbanSquare,
+  Compass,
   FileText,
   Users,
   FolderKanban,
@@ -31,6 +32,8 @@ import { useNavigate } from "@tanstack/react-router";
 import { toast } from "sonner";
 import { usePermissions, type ModuleId } from "@/hooks/use-permissions";
 import { cn } from "@/lib/utils";
+import { fetchMyProfile } from "@/lib/profile-api";
+import { useCurrentUser } from "@/hooks/use-current-user";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -73,7 +76,6 @@ export const NAV_SECTIONS: NavSection[] = [
     rootUrl: "/crm",
     items: [
       { title: "CRM / Pipeline", url: "/crm", icon: KanbanSquare, module: "crm" },
-      { title: "Prospecção (Garimpo)", url: "/prospeccao", icon: Sparkles, module: "crm" },
       { title: "Propostas", url: "/propostas", icon: FileText, module: "propostas" },
     ],
   },
@@ -93,8 +95,9 @@ export const NAV_SECTIONS: NavSection[] = [
   {
     id: "gestao",
     label: "Gestão",
-    rootUrl: "/relatorios",
+    rootUrl: "/gestao/mapa-estrategico",
     items: [
+      { title: "Mapa Estratégico", url: "/gestao/mapa-estrategico", icon: Compass, module: "clientes" },
       { title: "Financeiro", url: "/relatorios", icon: Wallet, module: "financeiro" as any },
       { title: "Relatórios", url: "/gestao/relatorios", icon: TrendingUp, module: "financeiro" as any },
       { title: "Construtor", url: "/construtor-relatorios", icon: FileText, module: "financeiro" as any },
@@ -116,24 +119,13 @@ export function TopNavigation() {
   const queryClient = useQueryClient();
   const { theme, toggle } = useTheme();
   const { can, isAdmin, isLoading, isError } = usePermissions();
+  const { data: { user } = {} } = useCurrentUser();
 
   const { data: profile } = useQuery({
-    queryKey: ["my-profile"],
-    queryFn: async () => {
-      const { data: { user } } = await supabase.auth.getUser();
-      if (!user) return null;
-      const { data } = await supabase
-        .from("profiles")
-        .select("display_name, full_name, avatar_url")
-        .eq("id", user.id)
-        .maybeSingle();
-      return {
-        display_name: data?.display_name ?? null,
-        full_name: data?.full_name ?? null,
-        avatar_url: data?.avatar_url ?? null,
-        email: user.email ?? "",
-      };
-    },
+    queryKey: ["my-profile", user?.id],
+    queryFn: () => fetchMyProfile(user?.id),
+    enabled: !!user?.id,
+    staleTime: 60_000,
   });
 
   const handleSignOut = async () => {
@@ -278,7 +270,7 @@ export function TopNavigation() {
                 </div>
                 <div className="size-7 rounded-full bg-amber-500/20 ring-1 ring-amber-500/40 flex items-center justify-center overflow-hidden transition-transform group-active:scale-95 shrink-0">
                   {profile?.avatar_url ? (
-                    <StorageImage src={profile.avatar_url} alt="" className="size-full object-cover" />
+                    <StorageImage thumbWidth={160} src={profile.avatar_url} alt="" className="size-full object-cover" />
                   ) : (
                     <span className="text-[11px] font-mono-kasa font-bold text-amber-400">{initials}</span>
                   )}

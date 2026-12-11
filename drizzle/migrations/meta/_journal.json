@@ -15,6 +15,83 @@
       "when": 1793365520530,
       "tag": "0001_add_proposal_item_pricing_snapshot",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1794929144583,
+      "tag": "0002_fix_duplicate_notifications",
+      "breakpoints": true
+    },
+    {
+      "idx": 3,
+      "version": "7",
+      "when": 1795012978814,
+      "tag": "0003_create_client_strategic_map",
+      "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "7",
+      "when": 1795291317027,
+      "tag": "0004_create_strategic_action_jobs",
+      "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "7",
+      "when": 1795525832583,
+      "tag": "0005_add_project_to_strategic_action_jobs",
+      "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "7",
+      "when": 1796064364671,
+      "tag": "0006_strategic_monthly_campaigns",
+      "breakpoints": true
+    },
+    {
+      "idx": 7,
+      "version": "7",
+      "when": 1796064372211,
+      "tag": "0007_add_awaiting_post_stage",
+      "breakpoints": true
+    },
+    {
+      "idx": 8,
+      "version": "7",
+      "when": 1796755662513,
+      "tag": "0008_move_nutriex_profissional_to_equilibrium",
+      "breakpoints": true
+    },
+    {
+      "idx": 9,
+      "version": "7",
+      "when": 1796764494134,
+      "tag": "0009_add_strategic_calendars",
+      "breakpoints": true
+    },
+    {
+      "idx": 10,
+      "version": "7",
+      "when": 1796849402273,
+      "tag": "0010_create_job_share_links",
+      "breakpoints": true
+    },
+    {
+      "idx": 11,
+      "version": "7",
+      "when": 1796851893706,
+      "tag": "0011_add_job_checklist_partner",
+      "breakpoints": true
+    },
+    {
+      "idx": 12,
+      "version": "7",
+      "when": 1796854568171,
+      "tag": "0012_add_operational_read_indexes",
+      "breakpoints": true
     }
   ]
 }

@@ -30,6 +30,7 @@ import {
   Loader2,
 } from "lucide-react";
 import { usePermissions } from "@/hooks/use-permissions";
+import { useCurrentUser } from "@/hooks/use-current-user";
 import type { ModuleId } from "@/lib/permissions-api";
 import {
   Sidebar,
@@ -59,7 +60,6 @@ const groups: { label: string; items: SidebarItem[] }[] = [
     label: "Comercial",
     items: [
       { title: "CRM", url: "/crm", icon: KanbanSquare, module: "crm" },
-      { title: "Prospecção (Garimpo)", url: "/prospeccao", icon: Sparkles, module: "crm" },
       { title: "Propostas", url: "/propostas", icon: FileText, module: "propostas" },
     ],
   },
@@ -245,9 +245,12 @@ export function AppSidebar() {
 }
 
 function UserFooter({ collapsed }: { collapsed: boolean }) {
+  const { data: { user } = {} } = useCurrentUser();
   const { data: profile } = useQuery({
-    queryKey: ["my-profile"],
-    queryFn: fetchMyProfile,
+    queryKey: ["my-profile", user?.id],
+    queryFn: () => fetchMyProfile(user?.id),
+    enabled: !!user?.id,
+    staleTime: 60_000,
   });
 
   const name = profile?.display_name || profile?.full_name || "Membro";
@@ -257,7 +260,7 @@ function UserFooter({ collapsed }: { collapsed: boolean }) {
     <Link to="/config" className="flex items-center gap-3 px-2 py-2 rounded-md hover:bg-white/5 transition-colors cursor-pointer">
       <div className="size-9 rounded-full bg-primary/15 ring-1 ring-primary/30 flex items-center justify-center shrink-0 overflow-hidden">
         {profile?.avatar_url ? (
-          <StorageImage src={profile.avatar_url} alt={name} className="size-full object-cover" />
+          <StorageImage thumbWidth={160} src={profile.avatar_url} alt={name} className="size-full object-cover" />
         ) : (
           <span className="text-xs font-semibold text-primary">{initials}</span>
         )}

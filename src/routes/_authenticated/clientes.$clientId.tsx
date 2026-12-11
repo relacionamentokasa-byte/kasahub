@@ -6,7 +6,8 @@ import {
   Wallet, FileText, FolderKanban, Activity, 
   TrendingUp, Handshake, CheckSquare, Loader2,
   FileSignature, Sparkles, Link as LinkIcon, Plus, Rocket, CalendarDays,
-  Presentation as PresentationIcon
+  Presentation as PresentationIcon,
+  Compass
 } from "lucide-react";
 import { ClientPresentationsPanel } from "@/components/clients/ClientPresentationsPanel";
 import { ClientOnboardingPanel } from "@/components/onboarding/ClientOnboardingPanel";
@@ -20,6 +21,7 @@ import { ClientTimeline } from "@/components/clients/ClientTimeline";
 import { ClientKpiHeader } from "@/components/clients/ClientKpiHeader";
 import { ClientUnifiedTimeline, buildUnifiedEvents } from "@/components/clients/ClientUnifiedTimeline";
 import { ClientServicesManager } from "@/components/clients/ClientServicesManager";
+import { ClientStrategicMap } from "@/components/clients/ClientStrategicMap";
 import { ContractAddendumsSection } from "@/components/contracts/ContractAddendumsSection";
 import { brl } from "@/lib/utils-format";
 import { cn } from "@/lib/utils";
@@ -90,7 +92,7 @@ function ClientDetail() {
     queryFn: async () => {
       const { data, error } = await supabase
         .from("jobs")
-        .select("id, title, status, done_at, created_at")
+        .select("id, title, status, done_at, created_at, project_id, client_id, strategic_node_id, planning_month")
         .eq("client_id", clientId);
       if (error) throw error;
       return data ?? [];
@@ -215,7 +217,7 @@ function ClientDetail() {
             <div className="flex items-center gap-3.5">
               <div className="size-11 rounded-lg bg-muted border border-border/60 flex items-center justify-center text-foreground text-base font-mono-kasa font-bold shrink-0">
                 {client?.logo_url ? (
-                  <StorageImage src={client?.logo_url} alt={client?.name} className="size-full object-cover rounded-lg" />
+                  <StorageImage thumbWidth={160} src={client?.logo_url} alt={client?.name} className="size-full object-cover rounded-lg" />
                 ) : (
                   (client?.company || client?.name)?.[0]?.toUpperCase()
                 )}
@@ -280,6 +282,7 @@ function ClientDetail() {
                 { v: "contratos", label: "Contratos", icon: FileSignature },
                 { v: "propostas", label: "Propostas", icon: FileText },
                 { v: "projetos", label: "Projetos", icon: FolderKanban },
+                { v: "mapa", label: "Mapa Estratégico", icon: Compass },
                 { v: "jobs", label: "Jobs", icon: CheckSquare },
                 ...((client as any)?.has_launch_grid ? [{ v: "grid", label: "Grid de Lançamento", icon: Rocket }] : []),
                 ...((client as any)?.has_editorial_calendar ? [{ v: "editorial", label: "Calendário Editorial", icon: CalendarDays }] : []),
@@ -482,6 +485,16 @@ function ClientDetail() {
                    </TableBody>
                  </Table>
                </div>
+            </TabsContent>
+
+            {/* Conteúdo: Mapa Estratégico */}
+            <TabsContent value="mapa" className="m-0 min-h-[500px] animate-reveal">
+              <ClientStrategicMap
+                clientId={clientId}
+                clientName={client.company || client.name || "Cliente"}
+                projects={projects}
+                jobs={jobs as any}
+              />
             </TabsContent>
 
             {/* Conteúdo: Jobs */}

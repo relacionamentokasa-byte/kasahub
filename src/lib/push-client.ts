@@ -2,22 +2,52 @@
  * Web Push (VAPID) client helpers.
  * Safe to import in the browser only.
  */
+import { getReadyPWARegistration } from "@/lib/pwa-register";
 import {
   getVapidPublicKey,
   removePushSubscription,
   savePushSubscription,
 } from "@/lib/push.functions";
 
-function urlBase64ToUint8Array(base64String: string): Uint8Array {
-  const clean = base64String.replace(/\s+/g, "").replace(/=+$/, "");
-  const padding = "=".repeat((4 - (clean.length % 4)) % 4);
-  const base64 = (clean + padding).replace(/-/g, "+").replace(/_/g, "/");
-  if (!/^[A-Za-z0-9+/=]*$/.test(base64)) {
-    throw new Error("Chave VAPID pública inválida (caracteres não base64).");
+const BASE64_ALPHABET = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+
+function decodeBase64(base64: string): Uint8Array {
+  const byteLength = Math.floor((base64.length * 6) / 8);
+  const bytes = new Uint8Array(byteLength);
+  let buffer = 0;
+  let bits = 0;
+  let offset = 0;
+
+  for (const character of base64) {
+    buffer = (buffer << 6) | BASE64_ALPHABET.indexOf(character);
+    bits += 6;
+    if (bits < 8) continue;
+    bits -= 8;
+    bytes[offset] = (buffer >> bits) & 0xff;
+    offset += 1;
   }
-  const raw = atob(base64);
-  const out = new Uint8Array(raw.length);
-  for (let i = 0; i < raw.length; i += 1) out[i] = raw.charCodeAt(i);
+
+  return bytes;
+}
+
+export function urlBase64ToUint8Array(base64String: string): Uint8Array {
+  const clean = base64String
+    .trim()
+    .replace(/^['"]|['"]$/g, "")
+    .replace(/\s+/g, "")
+    .replace(/-/g, "+")
+    .replace(/_/g, "/")
+    .replace(/=+$/, "");
+
+  if (!clean || !/^[A-Za-z0-9+/]*$/.test(clean) || clean.length % 4 === 1) {
+    throw new Error("VAPID_PUBLIC_KEY inválida: a chave pública não está em base64 válido.");
+  }
+
+  const out = decodeBase64(clean);
+  if (out.length !== 65 || out[0] !== 4) {
+    throw new Error("VAPID_PUBLIC_KEY inválida: esperada uma chave pública P-256 de 65 bytes.");
+  }
+
   return out;
 }
 
@@ -29,7 +59,10 @@ function bufferToBase64(buffer: ArrayBuffer | null): string {
   return btoa(binary).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
 }
 
-function subscriptionUsesApplicationServerKey(sub: PushSubscription, appServerKey: Uint8Array): boolean {
+function subscriptionUsesApplicationServerKey(
+  sub: PushSubscription,
+  appServerKey: Uint8Array,
+): boolean {
   const current = sub.options?.applicationServerKey;
   if (!current) return false;
   const bytes = new Uint8Array(current as ArrayBuffer);
@@ -48,9 +81,12 @@ export function isPushSupported(): boolean {
 
 export async function getCurrentPushSubscription(): Promise<PushSubscription | null> {
   if (!isPushSupported()) return null;
-  const reg = await navigator.serviceWorker.getRegistration();
-  if (!reg) return null;
-  return reg.pushManager.getSubscription();
+  try {
+    const reg = await getReadyPWARegistration();
+    return reg.pushManager.getSubscription();
+  } catch {
+    return null;
+  }
 }
 
 export async function subscribeToPush(): Promise<PushSubscription> {
@@ -60,8 +96,7 @@ export async function subscribeToPush(): Promise<PushSubscription> {
   if (perm === "default") perm = await Notification.requestPermission();
   if (perm !== "granted") throw new Error("Permissão de notificações negada");
 
-  const reg = await navigator.serviceWorker.getRegistration();
-  if (!reg) throw new Error("Service Worker não registrado. Publique e abra a versão publicada.");
+  const reg = await getReadyPWARegistration();
 
   const { publicKey } = await getVapidPublicKey();
   const appServerKey = urlBase64ToUint8Array(publicKey);

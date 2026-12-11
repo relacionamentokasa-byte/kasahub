@@ -15,14 +15,18 @@ import { cn } from "@/lib/utils";
 import { useState, useMemo } from "react";
 import { fetchLeads, fetchStages } from "@/lib/crm-api";
 import { NAV_SECTIONS } from "./TopNavigation";
+import { useCurrentUser } from "@/hooks/use-current-user";
 
 export function MobileBottomNavigation() {
   const currentPath = useRouterState({ select: (s) => s.location.pathname });
   const [menuOpen, setMenuOpen] = useState(false);
+  const { data: { user } = {} } = useCurrentUser();
 
   const { data: notifications = [] } = useQuery({
-    queryKey: ["notificacoes"],
-    queryFn: fetchNotifications,
+    queryKey: ["notificacoes", user?.id],
+    queryFn: () => fetchNotifications(user?.id),
+    enabled: !!user?.id,
+    staleTime: 30_000,
   });
 
   const { data: leads = [] } = useQuery({
