@@ -33,17 +33,7 @@ function DashboardPage() {
             KASA Marketing Consultoria
           </span>
           <h1 className="font-display text-xl sm:text-2xl lg:text-3xl font-bold tracking-tight mt-0.5">
-            Esta é uma solicitação de implementação de código. Aplique a instrução abaixo gerando os arquivos, componentes, lógica e estilos necessários: Quero preparar o Kasa Hub para uma integração com um assistente financeiro de IA (ChatGPT).
-
-Antes de fazer qualquer alteração, analise a arquitetura atual do projeto e responda:
-
-1. O projeto utiliza Supabase, Lovable Cloud ou outro backend?
-2. Quais tabelas armazenam receitas, despesas, contas a pagar, contas a receber, contratos e movimentações financeiras?
-3. Como funciona atualmente a autenticação e o controle de permissões?
-4. Existe alguma API ou função que permita consultar esses dados externamente?
-5. Quais informações financeiras estão disponíveis e quais ainda não são registradas?
-
-Não altere nada ainda. Quero apenas um diagnóstico técnico da estrutura existente e uma proposta de integração por API com acesso exclusivamente de leitura.
+            Visão Geral
           </h1>
           <p className="text-foreground/60 text-xs mt-0.5">Acompanhe a operação, entregas da equipe e o pulso financeiro.</p>
         </div>
