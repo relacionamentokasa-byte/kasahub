@@ -51,6 +51,7 @@ type JobRow = {
   main_responsible_id: string | null;
   assignee_id: string | null;
   freelancer_id: string | null;
+  custom_fields: Record<string, unknown> | null;
   project_id: string;
   projects: { id: string; name: string } | null;
   clients: { name: string | null; company: string | null } | null;
@@ -148,7 +149,7 @@ function GestorPage() {
       for (let from = 0; ; from += pageSize) {
         const { data, error } = await supabase
           .from("jobs")
-          .select("id, title, due_date, done_at, status, main_responsible_id, assignee_id, freelancer_id, project_id, projects(id, name), clients(name, company)")
+          .select("id, title, due_date, done_at, status, main_responsible_id, assignee_id, freelancer_id, custom_fields, project_id, projects(id, name), clients(name, company)")
           .order("due_date", { ascending: true, nullsFirst: false })
           .range(from, from + pageSize - 1);
         if (error) throw error;
@@ -342,10 +343,25 @@ function GestorPage() {
       if (!current.jobs.has(jobId)) {
         current.jobs.add(jobId);
         current.active += 1;
-        if (job?.due_date && job.due_date < today) current.overdue += 1;
-        if (job?.due_date && job.due_date >= today && job.due_date <= endOfWeek) current.dueThisWeek += 1;
       }
       byFreelancer.set(partnerId, current);
+    };
+
+    const stepDueDate = (assignment: ChecklistAssignment) => {
+      const job = jobs.find((item) => item.id === assignment.job_id);
+      const dueDates = job?.custom_fields && typeof job.custom_fields === "object"
+        ? (job.custom_fields as { checklist_due_dates?: Record<string, string> }).checklist_due_dates
+        : undefined;
+      return dueDates?.[assignment.id] ?? null;
+    };
+
+    const markStepTiming = (partnerId: string, assignment: ChecklistAssignment) => {
+      if (assignment.done || !activeJobIds.has(assignment.job_id)) return;
+      const due = stepDueDate(assignment);
+      const current = byFreelancer.get(partnerId);
+      if (!current || !due) return;
+      if (due < today) current.overdue += 1;
+      if (due >= today && due <= endOfWeek) current.dueThisWeek += 1;
     };
 
     creativeAssignments.forEach((assignment) => {
@@ -354,6 +370,7 @@ function GestorPage() {
         if (!assignment.done && activeJobIds.has(assignment.job_id)) {
           const current = byFreelancer.get(assignment.partner_id);
           if (current) current.steps += 1;
+          markStepTiming(assignment.partner_id, assignment);
         }
       }
     });
