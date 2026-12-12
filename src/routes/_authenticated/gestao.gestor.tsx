@@ -280,6 +280,11 @@ function GestorPage() {
   const operationMembers = useMemo(() => {
     const today = todayIso();
     const endOfWeek = weekEndIso();
+    const activeJobIds = new Set(
+      jobs
+        .filter((job) => !job.done_at && (!job.status || activeStatuses.has(job.status)))
+        .map((job) => job.id),
+    );
     const memberIds = new Set<string>();
     jobs.forEach((job) => {
       const id = job.main_responsible_id || job.assignee_id;
@@ -299,7 +304,7 @@ function GestorPage() {
         const overdue = activeJobs.filter((job) => !!job.due_date && job.due_date < today).length;
         const dueThisWeek = activeJobs.filter((job) => !!job.due_date && job.due_date >= today && job.due_date <= endOfWeek).length;
         const creativeSteps = creativeAssignments.filter(
-          (assignment) => assignment.responsible_id === id && !assignment.done,
+          (assignment) => assignment.responsible_id === id && activeJobIds.has(assignment.job_id) && !assignment.done,
         ).length;
         return {
           id,
@@ -346,7 +351,7 @@ function GestorPage() {
     creativeAssignments.forEach((assignment) => {
       if (assignment.partner_id) {
         addAssignment(assignment.partner_id, assignment.job_id);
-        if (!assignment.done) {
+        if (!assignment.done && activeJobIds.has(assignment.job_id)) {
           const current = byFreelancer.get(assignment.partner_id);
           if (current) current.steps += 1;
         }
@@ -503,7 +508,7 @@ function CapacityMemberRow({ member }: { member: { id: string; name: string; ava
       </div>
       {member.creativeSteps > 0 && (
         <p className="ml-12 mt-2 text-[11px] text-muted-foreground">
-          {member.creativeSteps} etapa{member.creativeSteps === 1 ? "" : "s"} criativa{member.creativeSteps === 1 ? "" : "s"} pendente{member.creativeSteps === 1 ? "" : "s"}
+          {member.creativeSteps} etapa{member.creativeSteps === 1 ? "" : "s"} de execução pendente{member.creativeSteps === 1 ? "" : "s"}
         </p>
       )}
     </div>

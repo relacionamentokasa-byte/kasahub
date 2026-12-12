@@ -80,8 +80,8 @@ export function MyDaySection() {
       badgeStyle: "bg-sky-500/10 text-sky-600 dark:text-sky-400 border-sky-500/20",
     },
     {
-      label: "Checklist Pendente",
-      hint: "Suas entregas pendentes",
+      label: "Etapas de Execução Pendentes",
+      hint: "Etapas dos Jobs ainda não concluídas",
       count: counts?.checklist ?? 0,
       icon: ListChecks,
       to: "/jobs" as const,
