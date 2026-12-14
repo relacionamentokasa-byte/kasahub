@@ -74,7 +74,8 @@ export const Route = createFileRoute("/api/public/portal-jobs/$slug")({
           ]);
 
           jobs = jobsRes.data || [];
-          approvalItems = approvalsRes.data || [];
+          const { refreshPortalMedia } = await import("@/lib/portal-media.server");
+          approvalItems = await refreshPortalMedia(approvalsRes.data || []);
           events = eventsRes.data || [];
         }
 

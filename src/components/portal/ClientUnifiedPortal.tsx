@@ -232,23 +232,19 @@ export function ClientUnifiedPortal({
 
         {/* Capa */}
         <div
-          className="relative h-28 w-full"
+          className="relative w-full"
           style={{
             background: `linear-gradient(135deg, ${coverColor} 0%, ${coverColor} 45%, ${primaryColor} 160%)`,
           }}
         >
-          {client.portal_cover_url && (
-            <img
-              src={client.portal_cover_url}
-              alt=""
-              className="size-full object-cover opacity-60"
-            />
-          )}
+          {client.portal_cover_url ? (
+            <img src={client.portal_cover_url} alt="" className="block h-auto w-full" />
+          ) : <div className="h-24" />}
         </div>
 
         {/* Cabeçalho do perfil */}
         <section className="px-4">
-          <div className="-mt-11 flex items-end justify-between">
+          <div className="relative pt-4 flex items-end justify-between">
             <div
               className="size-[86px] shrink-0 rounded-full p-[3px] shadow-sm"
               style={{ backgroundColor: "#FFFFFF" }}
@@ -410,7 +406,9 @@ export function ClientUnifiedPortal({
                   aria-label={`${item.title} — ${statusLabel(item.status)}`}
                   className="group relative aspect-square overflow-hidden bg-slate-100 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-[#0C1618]"
                 >
-                  {thumb ? (
+                  {thumb && /\.(mp4|webm|mov)(\?|$)/i.test(thumb) ? (
+                    <video src={thumb} muted playsInline preload="metadata" className="size-full object-cover" />
+                  ) : thumb ? (
                     <img
                       src={thumb}
                       alt={item.title}
