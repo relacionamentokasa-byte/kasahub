@@ -1,15 +1,16 @@
-import React, { useState } from "react";
+import React, { useMemo, useState } from "react";
 import {
+  Check,
   CheckCircle2,
-  Sparkles,
-  ThumbsUp,
-  MessageSquare,
+  Clock3,
   FileText,
-  Send,
-  Heart,
-  Bookmark,
-  MoreHorizontal,
+  Images,
+  LayoutGrid,
+  MessageSquare,
+  PenLine,
   Play,
+  Send,
+  ThumbsUp,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
@@ -20,7 +21,6 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { toast } from "sonner";
-import { descriptionToPlainText } from "@/lib/job-description";
 
 export interface UnifiedPortalProps {
   slug: string;
@@ -41,6 +41,38 @@ export interface UnifiedPortalProps {
   events?: any[];
 }
 
+type Filter = "all" | "pending" | "approved" | "rejected";
+
+const FILTERS: Array<{ key: Filter; label: string; icon: React.ElementType }> = [
+  { key: "all", label: "Todas", icon: LayoutGrid },
+  { key: "pending", label: "Aguardando", icon: Clock3 },
+  { key: "approved", label: "Aprovadas", icon: CheckCircle2 },
+  { key: "rejected", label: "Ajustes", icon: PenLine },
+];
+
+function statusLabel(status: string) {
+  if (status === "approved") return "Aprovada";
+  if (status === "rejected") return "Ajuste solicitado";
+  return "Aguardando você";
+}
+
+function thumbnailOf(item: any): string | null {
+  const slides = Array.isArray(item?.slides) ? item.slides : [];
+  return (
+    item?.thumbnail_url ||
+    item?.content_url ||
+    slides[0]?.thumbnail_url ||
+    slides[0]?.url ||
+    null
+  );
+}
+
+function isVideo(item: any): boolean {
+  if (item?.content_type === "video") return true;
+  const slides = Array.isArray(item?.slides) ? item.slides : [];
+  return slides.some((s: any) => s?.kind === "video");
+}
+
 export function ClientUnifiedPortal({
   slug,
   client,
@@ -50,7 +82,6 @@ export function ClientUnifiedPortal({
 }: UnifiedPortalProps) {
   const displayName = client.company || client.name || "Cliente";
 
-  // Identidade de cor 100% dinâmica baseada na escolha do usuário no cadastro
   const primaryColor =
     client.portal_primary_color?.trim() ||
     client.brand_primary?.trim() ||
@@ -61,13 +92,27 @@ export function ClientUnifiedPortal({
     client.brand_secondary?.trim() ||
     "#0C1618";
 
-  // Estado local para aprovação imediata
   const [items, setItems] = useState<any[]>(approvalItems);
+  const [filter, setFilter] = useState<Filter>("all");
   const [selectedPost, setSelectedPost] = useState<any | null>(null);
   const [feedbackText, setFeedbackText] = useState("");
   const [isSubmitting, setIsSubmitting] = useState(false);
 
-  // Ação de Aprovação (1 Clique)
+  const counts = useMemo(
+    () => ({
+      all: items.length,
+      pending: items.filter((it) => it.status === "pending").length,
+      approved: items.filter((it) => it.status === "approved").length,
+      rejected: items.filter((it) => it.status === "rejected").length,
+    }),
+    [items],
+  );
+
+  const visibleItems = useMemo(
+    () => (filter === "all" ? items : items.filter((it) => it.status === filter)),
+    [items, filter],
+  );
+
   const handleApprove = async (itemId: string) => {
     setIsSubmitting(true);
     try {
@@ -77,35 +122,30 @@ export function ClientUnifiedPortal({
         body: JSON.stringify({ item_id: itemId, action: "approve" }),
       });
 
-      if (res.ok) {
-        setItems((prev) =>
-          prev.map((it) => (it.id === itemId ? { ...it, status: "approved" } : it))
-        );
-        toast.success("Material aprovado com sucesso!");
-        if (selectedPost?.id === itemId) setSelectedPost(null);
-      } else {
-        // Atualiza localmente com sucesso visual
-        setItems((prev) =>
-          prev.map((it) => (it.id === itemId ? { ...it, status: "approved" } : it))
-        );
-        toast.success("Aprovação registrada!");
-        if (selectedPost?.id === itemId) setSelectedPost(null);
+      if (!res.ok) {
+        const json = await res.json().catch(() => ({}));
+        throw new Error(json?.message || "Não foi possível registrar a aprovação.");
       }
-    } catch {
+
       setItems((prev) =>
-        prev.map((it) => (it.id === itemId ? { ...it, status: "approved" } : it))
+        prev.map((it) => (it.id === itemId ? { ...it, status: "approved" } : it)),
       );
-      toast.success("Aprovação registrada!");
-      if (selectedPost?.id === itemId) setSelectedPost(null);
+      setSelectedPost(null);
+      toast.success("Peça aprovada. Obrigado!");
+    } catch (error) {
+      toast.error(
+        error instanceof Error ? error.message : "Não foi possível registrar a aprovação.",
+      );
     } finally {
       setIsSubmitting(false);
     }
   };
 
-  // Ação de Pedido de Ajuste
   const handleRequestAdjustment = async () => {
-    if (!selectedPost || !feedbackText.trim()) {
-      toast.error("Por favor, digite as alterações solicitadas.");
+    if (!selectedPost) return;
+    const message = feedbackText.trim();
+    if (!message) {
+      toast.error("Descreva o que precisa ser alterado.");
       return;
     }
 
@@ -117,37 +157,44 @@ export function ClientUnifiedPortal({
         body: JSON.stringify({
           item_id: selectedPost.id,
           action: "reject",
-          feedback: feedbackText.trim(),
+          feedback: message,
         }),
       });
+
+      if (!res.ok) {
+        const json = await res.json().catch(() => ({}));
+        throw new Error(json?.message || "Não foi possível enviar o pedido de ajuste.");
+      }
 
       setItems((prev) =>
         prev.map((it) =>
           it.id === selectedPost.id
-            ? { ...it, status: "rejected", feedback: feedbackText.trim() }
-            : it
-        )
+            ? { ...it, status: "rejected", feedback: message }
+            : it,
+        ),
       );
-      toast.success("Solicitação de ajuste enviada para a equipe da Kasa!");
       setSelectedPost(null);
       setFeedbackText("");
-    } catch {
-      setItems((prev) =>
-        prev.map((it) =>
-          it.id === selectedPost.id
-            ? { ...it, status: "rejected", feedback: feedbackText.trim() }
-            : it
-        )
+      toast.success("Pedido de ajuste enviado para a equipe.");
+    } catch (error) {
+      toast.error(
+        error instanceof Error ? error.message : "Não foi possível enviar o pedido de ajuste.",
       );
-      toast.success("Ajuste solicitado com sucesso!");
-      setSelectedPost(null);
-      setFeedbackText("");
     } finally {
       setIsSubmitting(false);
     }
   };
 
-  const pendingItems = items.filter((it) => it.status === "pending");
+  const openItem = (item: any) => {
+    setFeedbackText(item.feedback || "");
+    setSelectedPost(item);
+  };
+
+  const firstName = displayName.split(" ")[0];
+  const selectedThumb = selectedPost ? thumbnailOf(selectedPost) : null;
+  const selectedSlides: any[] =
+    selectedPost && Array.isArray(selectedPost.slides) ? selectedPost.slides : [];
+
   return (
     <div
       style={
@@ -156,208 +203,453 @@ export function ClientUnifiedPortal({
           "--portal-cover": coverColor,
         } as React.CSSProperties
       }
-      className="min-h-screen bg-[#eef1f3] text-[#0C1618] font-sans"
+      className="min-h-screen bg-[#e9edef] font-sans text-[#0C1618]"
     >
-      <div className="mx-auto min-h-screen w-full max-w-[520px] bg-white shadow-2xl shadow-black/10 md:my-6 md:min-h-[calc(100vh-3rem)] md:rounded-[2rem] md:overflow-hidden md:border md:border-slate-200">
-      {/* 1. Header Global com Cores do Cadastro */}
-      <header
-        style={{ backgroundColor: coverColor }}
-        className="sticky top-0 z-50 text-white border-b border-white/10 px-4 h-14 flex items-center justify-between shadow-md transition-colors"
-      >
-        <div className="flex items-center gap-3">
-          {client.logo_url ? (
+      <div className="mx-auto min-h-screen w-full max-w-[440px] bg-white pb-10 shadow-[0_20px_60px_-20px_rgba(12,22,24,0.35)] md:my-6 md:min-h-[calc(100vh-3rem)] md:overflow-hidden md:rounded-[2.25rem] md:border md:border-black/5">
+        {/* Barra de marca */}
+        <header
+          style={{ backgroundColor: coverColor }}
+          className="sticky top-0 z-40 flex h-12 items-center justify-between px-4 text-white"
+        >
+          <div className="flex min-w-0 items-center gap-2.5">
+            {client.logo_url ? (
+              <img
+                src={client.logo_url}
+                alt={displayName}
+                className="h-6 max-w-[110px] object-contain"
+              />
+            ) : (
+              <span
+                style={{ color: primaryColor }}
+                className="font-display text-lg font-black tracking-tight"
+              >
+                kasa
+              </span>
+            )}
+          </div>
+          <span className="text-[11px] font-medium text-white/70">Área de aprovação</span>
+        </header>
+
+        {/* Capa */}
+        <div
+          className="relative h-28 w-full"
+          style={{
+            background: `linear-gradient(135deg, ${coverColor} 0%, ${coverColor} 45%, ${primaryColor} 160%)`,
+          }}
+        >
+          {client.portal_cover_url && (
             <img
-              src={client.logo_url}
-              alt={displayName}
-              className="h-8 max-w-[140px] object-contain rounded bg-white/10 p-1"
+              src={client.portal_cover_url}
+              alt=""
+              className="size-full object-cover opacity-60"
             />
-          ) : (
-            <span
-              style={{ color: primaryColor }}
-              className="text-2xl font-black font-display tracking-tight"
-            >
-              kasa
-            </span>
           )}
-          <span className="text-white/20">|</span>
-          <span className="text-xs font-bold text-white/90 uppercase tracking-wider truncate max-w-[200px] sm:max-w-md">
-            {displayName}
+        </div>
+
+        {/* Cabeçalho do perfil */}
+        <section className="px-4">
+          <div className="-mt-11 flex items-end justify-between">
+            <div
+              className="size-[86px] shrink-0 rounded-full p-[3px] shadow-sm"
+              style={{ backgroundColor: "#FFFFFF" }}
+            >
+              <div
+                className="size-full overflow-hidden rounded-full border border-black/5 bg-slate-100"
+                style={{ boxShadow: `0 0 0 2px ${primaryColor}22` }}
+              >
+                {client.logo_url ? (
+                  <img
+                    src={client.logo_url}
+                    alt={displayName}
+                    className="size-full object-cover"
+                  />
+                ) : (
+                  <div className="flex size-full items-center justify-center text-xl font-black text-slate-600">
+                    {displayName.slice(0, 2).toUpperCase()}
+                  </div>
+                )}
+              </div>
+            </div>
+
+            <div className="mb-1 flex flex-1 items-end justify-end gap-4 pl-4 sm:gap-5">
+              <Stat value={counts.all} label="peças" />
+              <Stat value={counts.approved} label="aprovadas" />
+              <Stat
+                value={counts.pending}
+                label="aguardando"
+                highlight={counts.pending > 0}
+                color={primaryColor}
+              />
+            </div>
+          </div>
+
+          <div className="mt-3">
+            <h1 className="text-[15px] font-bold leading-tight tracking-[-0.01em] text-[#0C1618]">
+              {displayName}
+            </h1>
+            <p className="text-[12px] text-slate-400">
+              @{client.portal_slug || slug}
+            </p>
+          </div>
+
+          <p className="mt-2 text-[12px] leading-relaxed text-slate-600">
+            Peças criadas pela Kasa para você. Abra uma peça para aprovar ou pedir um ajuste —
+            sua resposta volta direto para a equipe.
+          </p>
+
+          {counts.pending > 0 && (
+            <button
+              type="button"
+              onClick={() => setFilter("pending")}
+              className="mt-3 flex h-10 w-full items-center justify-center gap-2 rounded-lg text-[13px] font-semibold text-white transition-opacity hover:opacity-90 active:opacity-80"
+              style={{ backgroundColor: coverColor }}
+            >
+              <Clock3 className="size-4" />
+              Revisar {counts.pending} {counts.pending === 1 ? "peça" : "peças"}
+            </button>
+          )}
+        </section>
+
+        {/* Destaques */}
+        <section className="mt-4 border-b border-slate-100 px-4 pb-4">
+          <div className="flex items-start justify-between gap-3">
+            {FILTERS.map(({ key, label, icon: Icon }) => {
+              const active = filter === key;
+              const disabled = key !== "all" && counts[key] === 0;
+              return (
+                <button
+                  key={key}
+                  type="button"
+                  disabled={disabled}
+                  onClick={() => setFilter(key)}
+                  aria-pressed={active}
+                  className={`group flex w-[72px] shrink-0 flex-col items-center gap-1.5 text-center transition-opacity disabled:opacity-35 ${
+                    active ? "" : "opacity-90"
+                  }`}
+                >
+                  <span
+                    className="flex size-[62px] items-center justify-center rounded-full transition-colors"
+                    style={{
+                      boxShadow: active
+                        ? `inset 0 0 0 2px ${coverColor}`
+                        : `inset 0 0 0 1px rgba(12,22,24,0.12)`,
+                      backgroundColor: active ? `${coverColor}0F` : "transparent",
+                    }}
+                  >
+                    <span
+                      className="flex size-[54px] items-center justify-center rounded-full"
+                      style={{
+                        backgroundColor:
+                          key === "pending" && counts.pending > 0
+                            ? primaryColor
+                            : "#F3F5F6",
+                        color:
+                          key === "pending" && counts.pending > 0
+                            ? "#0C1618"
+                            : "#5B6B6F",
+                      }}
+                    >
+                      <Icon className="size-5" strokeWidth={1.8} />
+                    </span>
+                  </span>
+                  <span
+                    className={`text-[11px] leading-tight ${
+                      active ? "font-semibold text-[#0C1618]" : "text-slate-500"
+                    }`}
+                  >
+                    {label}
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+        </section>
+
+        {/* Aba de peças */}
+        <div className="flex items-center justify-center gap-2 border-b border-slate-200 pt-3">
+          <span className="flex items-center gap-1.5 border-b-2 border-[#0C1618] pb-2.5 text-[11px] font-semibold tracking-[0.02em] text-[#0C1618]">
+            <LayoutGrid className="size-3.5" />
+            Peças
           </span>
         </div>
 
-        <div className="flex items-center gap-2">
-          <span
-            style={{ backgroundColor: primaryColor }}
-            className="size-2 rounded-full animate-pulse"
-          />
-          <span className="text-xs text-white/70 font-medium">Portal do Cliente</span>
-        </div>
-      </header>
-
-      <main className="bg-white pb-8">
-        <section className="border-b border-slate-100 px-4 py-4">
-          <div className="flex items-center justify-between gap-3">
-            <div className="flex items-center gap-3 min-w-0">
-              <div className="size-11 shrink-0 rounded-full p-[2px]" style={{ background: `linear-gradient(135deg, ${primaryColor}, #ec4899)` }}>
-                <div className="size-full rounded-full border-2 border-white bg-slate-100 overflow-hidden flex items-center justify-center">
-                  {client.logo_url ? <img src={client.logo_url} alt={displayName} className="size-full object-cover" /> : <span className="text-sm font-black text-slate-700">{displayName.slice(0, 2).toUpperCase()}</span>}
-                </div>
-              </div>
-              <div className="min-w-0">
-                <h1 className="truncate text-sm font-black text-slate-900">{displayName}</h1>
-                <p className="text-[11px] text-slate-500">Feed de aprovação</p>
-              </div>
-            </div>
-            <div className="flex items-center gap-2 text-slate-500">
-              <span className="text-[10px] font-semibold">{pendingItems.length} pendente(s)</span>
-              <MoreHorizontal className="size-5" />
-            </div>
-          </div>
-        </section>
-
-        <section className="px-4 py-4 border-b border-slate-100">
-          <div className="flex items-center gap-3 overflow-x-auto [&::-webkit-scrollbar]:hidden [scrollbar-width:none]">
-            <div className="shrink-0 text-center">
-              <div className="size-16 rounded-full p-[2px]" style={{ background: `linear-gradient(135deg, ${primaryColor}, #ec4899)` }}>
-                <div className="size-full rounded-full border-2 border-white bg-slate-900 flex items-center justify-center text-white">
-                  <Sparkles className="size-5" />
-                </div>
-              </div>
-              <span className="mt-1 block text-[10px] font-medium text-slate-600">Resumo</span>
-            </div>
-            {items.slice(0, 8).map((item) => (
-              <button key={item.id} type="button" onClick={() => setSelectedPost(item)} className="shrink-0 text-center">
-                <div className="size-16 rounded-full p-[2px]" style={{ backgroundColor: item.status === "approved" ? "#d1d5db" : primaryColor }}>
-                  <div className="size-full rounded-full border-2 border-white overflow-hidden bg-slate-100">
-                    {item.thumbnail_url || item.content_url ? <img src={item.thumbnail_url || item.content_url} alt={item.title} className="size-full object-cover" /> : <FileText className="mx-auto mt-5 size-5 text-slate-400" />}
-                  </div>
-                </div>
-                <span className="mt-1 block w-16 truncate text-[10px] font-medium text-slate-600">{item.title}</span>
+        {/* Grade */}
+        {visibleItems.length === 0 ? (
+          <div className="px-8 py-16 text-center">
+            <CheckCircle2 className="mx-auto mb-3 size-9 text-emerald-500" strokeWidth={1.6} />
+            <h2 className="text-sm font-bold text-slate-800">
+              {items.length === 0 ? "Nada para revisar ainda" : "Nada nesta aba"}
+            </h2>
+            <p className="mt-1 text-xs leading-relaxed text-slate-500">
+              {items.length === 0
+                ? "Quando a Kasa enviar uma peça, ela aparece aqui para sua aprovação."
+                : "Troque o destaque acima para ver as outras peças."}
+            </p>
+            {items.length > 0 && (
+              <button
+                type="button"
+                onClick={() => setFilter("all")}
+                className="mt-3 text-xs font-semibold text-slate-700 underline underline-offset-4"
+              >
+                Ver todas as peças
               </button>
-            ))}
+            )}
           </div>
-        </section>
+        ) : (
+          <div className="grid grid-cols-3 gap-[3px] p-[3px]">
+            {visibleItems.map((item) => {
+              const thumb = thumbnailOf(item);
+              const approved = item.status === "approved";
+              const rejected = item.status === "rejected";
+              const slidesCount = Array.isArray(item.slides) ? item.slides.length : 0;
+              return (
+                <button
+                  key={item.id}
+                  type="button"
+                  onClick={() => openItem(item)}
+                  aria-label={`${item.title} — ${statusLabel(item.status)}`}
+                  className="group relative aspect-square overflow-hidden bg-slate-100 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-[#0C1618]"
+                >
+                  {thumb ? (
+                    <img
+                      src={thumb}
+                      alt={item.title}
+                      loading="lazy"
+                      className="size-full object-cover transition-transform duration-200 group-hover:scale-[1.02]"
+                    />
+                  ) : (
+                    <span className="flex size-full items-center justify-center text-slate-400">
+                      <FileText className="size-7" strokeWidth={1.5} />
+                    </span>
+                  )}
 
-        <section className="divide-y divide-slate-100">
-          {items.length === 0 ? (
-            <div className="px-6 py-16 text-center">
-              <CheckCircle2 className="mx-auto mb-3 size-10 text-emerald-500" />
-              <h2 className="text-sm font-bold text-slate-800">Tudo em dia</h2>
-              <p className="mt-1 text-xs leading-relaxed text-slate-500">Novas peças aparecerão aqui quando forem enviadas para sua aprovação.</p>
-            </div>
-          ) : items.map((item) => {
-            const isApproved = item.status === "approved";
-            const isRejected = item.status === "rejected";
-            const media = item.thumbnail_url || item.content_url;
-            return (
-              <article key={item.id} className="bg-white">
-                <div className="flex items-center justify-between px-4 py-3">
-                  <button type="button" onClick={() => setSelectedPost(item)} className="flex min-w-0 items-center gap-2.5 text-left">
-                    <div className="size-8 rounded-full p-[1.5px]" style={{ backgroundColor: primaryColor }}>
-                      <div className="size-full rounded-full border-2 border-white bg-slate-100 overflow-hidden flex items-center justify-center">
-                        {client.logo_url ? <img src={client.logo_url} alt="" className="size-full object-cover" /> : <span className="text-[9px] font-black text-slate-700">{displayName.slice(0, 2).toUpperCase()}</span>}
-                      </div>
-                    </div>
-                    <span className="truncate text-xs font-bold text-slate-900">{item.title}</span>
-                  </button>
-                  <span className={`rounded-full px-2 py-1 text-[9px] font-bold ${isApproved ? "bg-emerald-100 text-emerald-700" : isRejected ? "bg-amber-100 text-amber-700" : "bg-slate-100 text-slate-600"}`}>
-                    {isApproved ? "Aprovado" : isRejected ? "Ajuste solicitado" : "Para revisar"}
-                  </span>
-                </div>
+                  {/* Tipo de mídia */}
+                  {isVideo(item) && (
+                    <span className="absolute left-1.5 top-1.5 text-white drop-shadow">
+                      <Play className="size-4 fill-current" />
+                    </span>
+                  )}
+                  {slidesCount > 1 && (
+                    <span className="absolute right-1.5 top-1.5 text-white drop-shadow">
+                      <Images className="size-4" />
+                    </span>
+                  )}
 
-                <button type="button" onClick={() => setSelectedPost(item)} className="relative block w-full bg-slate-950 text-left">
-                  {media ? (
-                    item.content_type === "video" || item.kind === "reel" || item.kind === "video" ? (
-                      <div className="relative"><video src={media} controls className="max-h-[620px] w-full object-contain" /><span className="pointer-events-none absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 rounded-full bg-black/40 p-3 text-white"><Play className="size-5 fill-current" /></span></div>
-                    ) : <img src={media} alt={item.title} className="max-h-[620px] w-full object-contain" loading="lazy" />
-                  ) : <div className="flex aspect-square items-center justify-center text-white/50"><FileText className="size-12" /></div>}
+                  {/* Situação */}
+                  {(approved || rejected) && (
+                    <span className="absolute inset-x-0 bottom-0 flex items-center gap-1 px-2 py-1.5 text-[10px] font-semibold text-white">
+                      <span
+                        className="absolute inset-0"
+                        style={{
+                          background: approved
+                            ? "linear-gradient(to top, rgba(6,78,59,0.85), rgba(6,78,59,0))"
+                            : "linear-gradient(to top, rgba(120,53,15,0.85), rgba(120,53,15,0))",
+                        }}
+                      />
+                      <span className="relative flex items-center gap-1">
+                        {approved ? <Check className="size-3" /> : <PenLine className="size-3" />}
+                        {approved ? "Aprovada" : "Ajuste"}
+                      </span>
+                    </span>
+                  )}
+
+                  {!approved && !rejected && counts.pending > 0 && (
+                    <span
+                      className="absolute right-1.5 bottom-1.5 size-2 rounded-full ring-2 ring-white"
+                      style={{ backgroundColor: primaryColor }}
+                    />
+                  )}
                 </button>
+              );
+            })}
+          </div>
+        )}
 
-                <div className="px-4 pb-4 pt-3">
-                  <div className="flex items-center justify-between">
-                    <div className="flex items-center gap-4 text-slate-700"><Heart className="size-5" /><MessageSquare className="size-5" onClick={() => setSelectedPost(item)} /><Bookmark className="size-5" /></div>
-                    {!isApproved && !isRejected && <span className="text-[10px] font-semibold text-slate-400">Toque na peça para abrir</span>}
-                  </div>
-                  <p className="mt-3 text-xs leading-relaxed text-slate-700 whitespace-pre-line"><strong>{displayName.split(" ")[0]}</strong>{item.caption || item.description ? ` ${item.caption || item.description}` : " — peça enviada para sua avaliação."}</p>
-                  {!isApproved && !isRejected && <Button onClick={() => setSelectedPost(item)} className="mt-3 h-9 w-full rounded-xl bg-slate-900 text-xs font-bold text-white hover:bg-slate-800">Revisar e responder</Button>}
-                </div>
-              </article>
-            );
-          })}
-        </section>
-      </main>
+        <footer className="px-6 pt-8 text-center">
+          <p className="text-[10px] leading-relaxed text-slate-400">
+            Link privado de {firstName}. Conteúdo produzido e enviado por Kasa Marketing.
+          </p>
+        </footer>
+      </div>
 
-      {/* Modal de Detalhe / Pedido de Ajuste */}
-      <Dialog open={!!selectedPost} onOpenChange={(open) => !open && setSelectedPost(null)}>
-        <DialogContent className="sm:max-w-xl max-h-[90vh] overflow-y-auto">
+      {/* Detalhe da peça */}
+      <Dialog
+        open={!!selectedPost}
+        onOpenChange={(open) => {
+          if (!open) {
+            setSelectedPost(null);
+            setFeedbackText("");
+          }
+        }}
+      >
+        <DialogContent className="max-h-[92vh] gap-0 overflow-y-auto p-0 sm:max-w-md">
           {selectedPost && (
-            <div className="space-y-4">
-              <DialogHeader>
-                <DialogTitle className="text-base font-bold text-slate-900">
-                  {selectedPost.title}
-                </DialogTitle>
-              </DialogHeader>
+            <>
+              <div
+                className="flex items-center justify-between px-4 py-3"
+                style={{ backgroundColor: coverColor }}
+              >
+                <DialogHeader className="space-y-0 pr-8 text-left">
+                  <DialogTitle className="text-[13px] font-bold leading-snug text-white">
+                    {selectedPost.title}
+                  </DialogTitle>
+                </DialogHeader>
+              </div>
 
-              {/* Preview da Imagem */}
-              {(selectedPost.thumbnail_url || selectedPost.content_url) && (
-                <div className="relative aspect-video w-full rounded-xl overflow-hidden bg-slate-900">
-                  <img
-                    src={selectedPost.thumbnail_url || selectedPost.content_url}
-                    alt={selectedPost.title}
-                    className="w-full h-full object-contain"
+              {/* Mídia: vídeo, slides ou imagem única */}
+              {selectedPost.content_type === "video" && selectedPost.content_url ? (
+                <video
+                  src={selectedPost.content_url}
+                  controls
+                  className="max-h-[60vh] w-full bg-slate-950 object-contain"
+                />
+              ) : selectedSlides.length > 0 ? (
+                <div className="flex snap-x snap-mandatory gap-px overflow-x-auto bg-slate-950 [&::-webkit-scrollbar]:hidden [scrollbar-width:none]">
+                  {selectedSlides.map((slide: any, index: number) => (
+                    <div key={slide.id || index} className="relative shrink-0 snap-center">
+                      {slide.kind === "video" ? (
+                        <video
+                          src={slide.url}
+                          controls
+                          className="h-[340px] w-[280px] bg-slate-950 object-contain"
+                        />
+                      ) : (
+                        <img
+                          src={slide.thumbnail_url || slide.url}
+                          alt={`Slide ${index + 1}`}
+                          className="h-[340px] w-[280px] bg-slate-950 object-contain"
+                        />
+                      )}
+                      <span className="absolute bottom-2 right-2 rounded-full bg-black/60 px-2 py-0.5 text-[10px] font-medium text-white">
+                        {index + 1}/{selectedSlides.length}
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              ) : selectedThumb ? (
+                <img
+                  src={selectedThumb}
+                  alt={selectedPost.title}
+                  className="max-h-[60vh] w-full bg-slate-950 object-contain"
+                />
+              ) : selectedPost.content_text ? (
+                <div className="max-h-[50vh] overflow-y-auto whitespace-pre-line px-5 py-5 text-[13px] leading-relaxed text-slate-700">
+                  {selectedPost.content_text}
+                </div>
+              ) : (
+                <div className="flex h-56 items-center justify-center bg-slate-100 text-slate-400">
+                  <FileText className="size-10" strokeWidth={1.5} />
+                </div>
+              )}
+
+              <div className="space-y-4 px-4 pb-5 pt-4">
+                <div className="flex items-center gap-2">
+                  <span
+                    className={`inline-flex items-center gap-1 rounded-full px-2 py-1 text-[10px] font-semibold ${
+                      selectedPost.status === "approved"
+                        ? "bg-emerald-50 text-emerald-700"
+                        : selectedPost.status === "rejected"
+                          ? "bg-amber-50 text-amber-800"
+                          : "bg-slate-100 text-slate-600"
+                    }`}
+                  >
+                    {selectedPost.status === "approved" ? (
+                      <CheckCircle2 className="size-3" />
+                    ) : selectedPost.status === "rejected" ? (
+                      <PenLine className="size-3" />
+                    ) : (
+                      <Clock3 className="size-3" />
+                    )}
+                    {statusLabel(selectedPost.status)}
+                  </span>
+                  {selectedSlides.length > 1 && (
+                    <span className="text-[10px] text-slate-400">
+                      {selectedSlides.length} slides — arraste para ver
+                    </span>
+                  )}
+                </div>
+
+                {(selectedPost.description || selectedPost.caption) && (
+                  <p className="whitespace-pre-line text-[12px] leading-relaxed text-slate-600">
+                    {selectedPost.description || selectedPost.caption}
+                  </p>
+                )}
+
+                {selectedPost.status === "approved" ? (
+                  <div className="rounded-xl bg-emerald-50 px-4 py-3 text-[12px] leading-relaxed text-emerald-900">
+                    Esta peça foi aprovada por você. Se algo ainda precisa mudar, escreva abaixo e
+                    envie o ajuste.
+                  </div>
+                ) : null}
+
+                <div className="space-y-2">
+                  <label className="flex items-center gap-1.5 text-[12px] font-semibold text-slate-800">
+                    <MessageSquare className="size-3.5 text-slate-500" />
+                    Precisa de alguma alteração?
+                  </label>
+                  <Textarea
+                    value={feedbackText}
+                    onChange={(e) => setFeedbackText(e.target.value)}
+                    placeholder="Ex.: trocar a logo, ajustar o texto do primeiro slide, usar outra foto..."
+                    className="min-h-[80px] resize-none text-[12px]"
                   />
                 </div>
-              )}
 
-              {/* Legenda Completa */}
-              {selectedPost.caption && (
-                <div className="p-3 bg-slate-50 border border-slate-200 rounded-xl space-y-1">
-                  <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400 block font-mono">
-                    Texto / Legenda
-                  </span>
-                  <p className="text-xs text-slate-700 whitespace-pre-line leading-relaxed">
-                    {selectedPost.caption}
-                  </p>
+                <div className="flex gap-2">
+                  <Button
+                    disabled={isSubmitting || !feedbackText.trim()}
+                    onClick={handleRequestAdjustment}
+                    variant="outline"
+                    className="h-10 flex-1 text-[12px] font-semibold"
+                  >
+                    <Send className="mr-1.5 size-3.5" />
+                    Pedir ajuste
+                  </Button>
+                  <Button
+                    disabled={isSubmitting}
+                    onClick={() => handleApprove(selectedPost.id)}
+                    className="h-10 flex-1 text-[12px] font-semibold text-white hover:opacity-90"
+                    style={{ backgroundColor: "#0C1618" }}
+                  >
+                    <ThumbsUp className="mr-1.5 size-3.5" />
+                    {selectedPost.status === "approved" ? "Reaprovar" : "Aprovar"}
+                  </Button>
                 </div>
-              )}
-
-              {/* Campo para Pedir Ajuste */}
-              <div className="space-y-2 pt-2 border-t border-slate-100">
-                <label className="text-xs font-bold text-slate-800 flex items-center gap-1.5">
-                  <MessageSquare className="size-3.5 text-amber-600" />
-                  Deseja solicitar alguma alteração?
-                </label>
-                <Textarea
-                  value={feedbackText}
-                  onChange={(e) => setFeedbackText(e.target.value)}
-                  placeholder="Descreva o que precisa ser alterado nesta peça..."
-                  className="text-xs min-h-[80px]"
-                />
               </div>
-
-              {/* Botões do Modal */}
-              <div className="flex gap-2 pt-2">
-                <Button
-                  disabled={isSubmitting || !feedbackText.trim()}
-                  onClick={handleRequestAdjustment}
-                  variant="outline"
-                  className="flex-1 text-xs border-amber-300 text-amber-900 hover:bg-amber-50"
-                >
-                  <Send className="size-3.5 mr-1.5" /> Enviar Pedido de Ajuste
-                </Button>
-                <Button
-                  disabled={isSubmitting}
-                  onClick={() => handleApprove(selectedPost.id)}
-                  className="flex-1 bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold"
-                >
-                  <ThumbsUp className="size-3.5 mr-1.5" /> Aprovar Agora
-                </Button>
-              </div>
-            </div>
+            </>
           )}
         </DialogContent>
       </Dialog>
+    </div>
+  );
+}
+
+function Stat({
+  value,
+  label,
+  highlight,
+  color,
+}: {
+  value: number;
+  label: string;
+  highlight?: boolean;
+  color?: string;
+}) {
+  return (
+    <div className="text-center">
+      <div className="text-[16px] font-bold leading-none tabular-nums text-[#0C1618]">
+        {value}
+      </div>
+      <div className="mt-1 flex items-center justify-center gap-1 text-[10px] leading-none text-slate-500">
+        {highlight && (
+          <span
+            className="size-1.5 rounded-full"
+            style={{ backgroundColor: color, boxShadow: `0 0 0 2px ${color}33` }}
+          />
+        )}
+        {label}
       </div>
     </div>
   );
 }
+
