@@ -1,5 +1,5 @@
-import { createFileRoute, Link } from "@tanstack/react-router";
-import { useMemo, useState } from "react";
+import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
+import { useEffect, useMemo, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   AlertTriangle,
@@ -28,6 +28,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { Badge } from "@/components/ui/badge";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { Skeleton } from "@/components/ui/skeleton";
+import { isManagerPanelUser } from "@/lib/manager-access";
 
 export const Route = createFileRoute("/_authenticated/gestao/gestor")({
   head: () => ({
@@ -135,7 +136,16 @@ function initials(name: string) {
 
 function GestorPage() {
   const queryClient = useQueryClient();
-  const { data: { user } = {} } = useCurrentUser();
+  const navigate = useNavigate();
+  const { data: { user } = {}, isLoading: userLoading } = useCurrentUser();
+  const allowed = isManagerPanelUser(user?.email);
+
+  useEffect(() => {
+    if (!userLoading && user && !allowed) {
+      navigate({ to: "/dashboard", replace: true });
+    }
+  }, [userLoading, user, allowed, navigate]);
+
   const [recadoOpen, setRecadoOpen] = useState(false);
   const [selectedMembers, setSelectedMembers] = useState<string[]>([]);
   const [title, setTitle] = useState("");
@@ -414,6 +424,14 @@ function GestorPage() {
 
   const isManagerLoading = jobsLoading || teamLoading || freelancersLoading || creativeAssignmentsLoading;
 
+  if (userLoading || !allowed) {
+    return (
+      <div className="flex min-h-full items-center justify-center bg-background p-8">
+        <Skeleton className="h-10 w-56" />
+      </div>
+    );
+  }
+
   return (
     <div className="min-h-full bg-background">
       <div className="mx-auto w-full max-w-[1500px] px-4 py-5 sm:px-6 lg:px-8 lg:py-8">
@@ -452,10 +470,10 @@ function GestorPage() {
         )}
 
         <section className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
-          <MetricCard icon={ClipboardList} label="Jobs em andamento" value={metrics.active} tone="primary" loading={jobsLoading} />
-          <MetricCard icon={AlertTriangle} label="Jobs atrasados" value={metrics.overdue.length} tone="warning" loading={jobsLoading} href="#atencao" />
-          <MetricCard icon={Clock3} label="Vencem hoje" value={metrics.dueToday.length} tone="neutral" loading={jobsLoading} href="#atencao" />
-          <MetricCard icon={UsersRound} label="Sem responsável" value={metrics.unassigned.length} tone="danger" loading={jobsLoading} href="#atencao" />
+          <MetricCard icon={ClipboardList} label="Jobs em andamento" value={metrics.active} tone="primary" loading={jobsLoading} href="/jobs?status=active" />
+          <MetricCard icon={AlertTriangle} label="Jobs atrasados" value={metrics.overdue.length} tone="warning" loading={jobsLoading} href="/jobs?focus=overdue" />
+          <MetricCard icon={Clock3} label="Vencem hoje" value={metrics.dueToday.length} tone="neutral" loading={jobsLoading} href="/jobs?focus=today" />
+          <MetricCard icon={UsersRound} label="Sem responsável" value={metrics.unassigned.length} tone="danger" loading={jobsLoading} href="/jobs?focus=unassigned" />
         </section>
 
         <div className="mt-6 grid gap-6 xl:grid-cols-[minmax(0,1.4fr)_minmax(320px,0.8fr)]">

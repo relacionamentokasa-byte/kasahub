@@ -137,6 +137,10 @@ export function JobsBoard({
   initialDueDate,
   initialEditorialPostId,
   initialCoverUrl,
+  initialStatus,
+  initialResponsibleId,
+  initialTeamFilter,
+  initialFocus,
   onCloseNew,
 }: {
   projectId?: string;
@@ -154,6 +158,10 @@ export function JobsBoard({
   initialDueDate?: string;
   initialEditorialPostId?: string;
   initialCoverUrl?: string;
+  initialStatus?: string;
+  initialResponsibleId?: string;
+  initialTeamFilter?: string[];
+  initialFocus?: "overdue" | "today" | "unassigned" | "checklist";
   onCloseNew?: () => void;
 }) {
   const qc = useQueryClient();
@@ -164,11 +172,11 @@ export function JobsBoard({
   >("due_date");
   const [sortDirection, setSortDirection] = useState<"asc" | "desc">("asc");
   const [period, setPeriod] = useState<string>("all");
-  const [responsibleId, setResponsibleId] = useState<string>("all");
+  const [responsibleId, setResponsibleId] = useState<string>(initialResponsibleId || "all");
   const [clientFilterId, setClientFilterId] = useState<string>("all");
   const [priorityFilter, setPriorityFilter] = useState<string>("all");
-  const [statusFilter, setStatusFilter] = useState<string>("all");
-  const [teamFilter, setTeamFilter] = useState<string[]>([]);
+  const [statusFilter, setStatusFilter] = useState<string>(initialStatus || "all");
+  const [teamFilter, setTeamFilter] = useState<string[]>(initialTeamFilter || []);
 
   const filters = useMemo(
     () => ({ projectId, clientId, serviceId, period }),
@@ -362,6 +370,7 @@ export function JobsBoard({
     // Se não houver critérios de filtro ativos, retorna todos os jobs
     const hasActiveFilters =
       query.trim() !== "" ||
+      !!initialFocus ||
       (responsibleId && responsibleId !== "all") ||
       (clientFilterId && clientFilterId !== "all") ||
       (priorityFilter && priorityFilter !== "all") ||
@@ -371,6 +380,18 @@ export function JobsBoard({
     if (!hasActiveFilters) return jobs;
 
     let result = [...jobs];
+
+    if (initialFocus === "overdue") {
+      const today = new Date().toISOString().slice(0, 10);
+      result = result.filter((job: any) => !job.done_at && job.status !== "done" && !!job.due_date && job.due_date < today);
+    } else if (initialFocus === "today") {
+      const today = new Date().toISOString().slice(0, 10);
+      result = result.filter((job: any) => !job.done_at && job.status !== "done" && job.due_date === today);
+    } else if (initialFocus === "unassigned") {
+      result = result.filter((job: any) => !job.done_at && job.status !== "done" && !job.main_responsible_id && !job.assignee_id);
+    } else if (initialFocus === "checklist") {
+      result = result.filter((job: any) => !job.done_at && job.status !== "done" && (teamFromChecklistMap.get(job.id)?.length ?? 0) > 0);
+    }
 
     // Filtro por texto (Case-insensitive)
     const q = query.trim().toLowerCase();
@@ -448,6 +469,7 @@ export function JobsBoard({
     priorityFilter,
     statusFilter,
     teamFromChecklistMap,
+    initialFocus,
   ]);
 
   const clearFilters = () => {

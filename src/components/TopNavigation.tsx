@@ -35,6 +35,7 @@ import { usePermissions, type ModuleId } from "@/hooks/use-permissions";
 import { cn } from "@/lib/utils";
 import { fetchMyProfile } from "@/lib/profile-api";
 import { useCurrentUser } from "@/hooks/use-current-user";
+import { filterManagerNavItems } from "@/lib/manager-access";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -141,7 +142,7 @@ export function TopNavigation() {
   // Filter sections by permissions: se estiver carregando ou houver erro, renderiza as seções padrão
   const filteredSections = NAV_SECTIONS.map((sec) => ({
     ...sec,
-    items: sec.items.filter((it) => {
+    items: filterManagerNavItems(sec.items, user?.email).filter((it) => {
       if (isLoading || isError || isAdmin) return true;
       return can(it.module, "view");
     }),

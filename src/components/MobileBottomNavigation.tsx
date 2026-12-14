@@ -16,6 +16,7 @@ import { useState, useMemo } from "react";
 import { fetchLeads, fetchStages } from "@/lib/crm-api";
 import { NAV_SECTIONS } from "./TopNavigation";
 import { useCurrentUser } from "@/hooks/use-current-user";
+import { filterManagerNavItems } from "@/lib/manager-access";
 
 export function MobileBottomNavigation() {
   const currentPath = useRouterState({ select: (s) => s.location.pathname });
@@ -144,7 +145,9 @@ export function MobileBottomNavigation() {
             </SheetHeader>
 
             <div className="space-y-6 pt-4">
-              {NAV_SECTIONS.map((sec) => (
+              {NAV_SECTIONS.map((sec) => ({ ...sec, items: filterManagerNavItems(sec.items, user?.email) }))
+                .filter((sec) => sec.items.length > 0)
+                .map((sec) => (
                 <div key={sec.id} className="space-y-2">
                   <p className="text-[10px] font-mono-kasa uppercase tracking-wider text-muted-foreground font-semibold px-1">
                     {sec.label}

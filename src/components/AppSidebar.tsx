@@ -31,6 +31,7 @@ import {
 } from "lucide-react";
 import { usePermissions } from "@/hooks/use-permissions";
 import { useCurrentUser } from "@/hooks/use-current-user";
+import { filterManagerNavItems } from "@/lib/manager-access";
 import type { ModuleId } from "@/lib/permissions-api";
 import {
   Sidebar,
@@ -102,6 +103,7 @@ export function AppSidebar() {
   const currentPath = useRouterState({ select: (s) => s.location.pathname });
   const navigate = useNavigate();
   const { can, isAdmin, isLoading, isError } = usePermissions();
+  const { data: { user } = {} } = useCurrentUser();
 
   const { data: leads = [] } = useQuery({
     queryKey: ["crm", "leads"],
@@ -138,9 +140,9 @@ export function AppSidebar() {
   // Fallback de segurança: se houver erro ou não estiver carregando e as permissões forem vazias,
   // permitimos visualizar para evitar menu em branco.
   const visibleGroups = groups
-    .map((g) => ({ 
-      ...g, 
-      items: g.items.filter((it) => {
+    .map((g) => ({
+      ...g,
+      items: filterManagerNavItems(g.items, user?.email).filter((it) => {
         if (isLoading) return false;
         // Se houver erro, mostramos o menu básico para não travar
         if (isError) return true;

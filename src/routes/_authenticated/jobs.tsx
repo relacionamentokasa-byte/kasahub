@@ -17,6 +17,10 @@ export const Route = createFileRoute("/_authenticated/jobs")({
     dueDate?: string;
     editorialPostId?: string;
     coverUrl?: string;
+    status?: string;
+    responsibleId?: string;
+    teamFilter?: string;
+    focus?: "overdue" | "today" | "unassigned" | "checklist";
   } => ({
     openJobId: (s.openJobId as string) || (s.jobId as string) || undefined,
     jobId: (s.jobId as string) || undefined,
@@ -28,6 +32,12 @@ export const Route = createFileRoute("/_authenticated/jobs")({
     dueDate: (s.dueDate as string) || undefined,
     editorialPostId: (s.editorialPostId as string) || undefined,
     coverUrl: (s.coverUrl as string) || undefined,
+    status: (s.status as string) || undefined,
+    responsibleId: (s.responsibleId as string) || undefined,
+    teamFilter: (s.teamFilter as string) || undefined,
+    focus: ["overdue", "today", "unassigned", "checklist"].includes(s.focus as string)
+      ? (s.focus as "overdue" | "today" | "unassigned" | "checklist")
+      : undefined,
   }),
   component: JobsRoute,
 });
@@ -68,6 +78,10 @@ function JobsRoute() {
         initialDueDate={search.dueDate}
         initialEditorialPostId={search.editorialPostId}
         initialCoverUrl={search.coverUrl}
+        initialStatus={search.status}
+        initialResponsibleId={search.responsibleId}
+        initialTeamFilter={search.teamFilter ? search.teamFilter.split(",").filter(Boolean) : undefined}
+        initialFocus={search.focus}
         onCloseNew={handleCloseNew}
       />
     </div>
