@@ -34,50 +34,42 @@ serve(async (req) => {
     console.log("Request body:", JSON.stringify(body));
     const { action, eventData, googleEventId } = body
 
-    // Prefer the Kasa's own Google OAuth authorization; fall back to the connector.
-    let gBase = "https://connector-gateway.lovable.dev/google_calendar/calendar/v3";
-    let gatewayHeaders: Record<string, string>;
-    const { data: cred } = await supabase.from('google_oauth_credentials').select('*').eq('id', 'central').maybeSingle();
-    if (cred?.refresh_token) {
-      let token: string | null = cred.access_token;
-      if (!token || !cred.access_token_expires_at || new Date(cred.access_token_expires_at).getTime() < Date.now() + 60000) {
-        const r = await fetch("https://oauth2.googleapis.com/token", {
-          method: "POST",
-          headers: { "Content-Type": "application/x-www-form-urlencoded" },
-          body: new URLSearchParams({
-            client_id: Deno.env.get('GOOGLE_OAUTH_CLIENT_ID') ?? '',
-            client_secret: Deno.env.get('GOOGLE_OAUTH_CLIENT_SECRET') ?? '',
-            refresh_token: cred.refresh_token,
-            grant_type: "refresh_token",
-          }),
-        });
-        const t = await r.json().catch(() => ({}));
-        if (!r.ok || !t.access_token) throw new Error("A autorização do Google expirou. Reconecte a agenda central.");
-        token = t.access_token as string;
-        await supabase.from('google_oauth_credentials').update({
-          access_token: token,
-          access_token_expires_at: new Date(Date.now() + (t.expires_in ?? 3600) * 1000).toISOString(),
-          updated_at: new Date().toISOString(),
-        }).eq('id', 'central');
-      }
-      gBase = "https://www.googleapis.com/calendar/v3";
-      gatewayHeaders = { "Authorization": `Bearer ${token}` };
-    } else {
-      const googleApiKey = Deno.env.get('GOOGLE_CALENDAR_API_KEY');
-      const lovableApiKey = Deno.env.get('LOVABLE_API_KEY');
-      if (!googleApiKey || !lovableApiKey) {
-        throw new Error("Conexão Google Calendar não configurada.");
-      }
-      gatewayHeaders = { "Authorization": `Bearer ${lovableApiKey}`, "X-Connection-Api-Key": googleApiKey };
-    }
+    const { data: connection, error: connectionError } = await supabase
+      .from('google_calendar_connections')
+      .select('id, google_account_email, selected_calendar_id, access_token, refresh_token, token_expires_at, is_sync_enabled')
+      .eq('connection_scope', 'company')
+      .eq('google_account_email', 'relacionamentokasa@gmail.com')
+      .maybeSingle();
+    if (connectionError) throw new Error(`Não foi possível ler a conexão da agenda central: ${connectionError.message}`);
+    if (!connection) throw new Error('Agenda central não configurada. Conecte relacionamentokasa@gmail.com primeiro.');
+    if (!connection.is_sync_enabled) throw new Error('A sincronização da agenda central está desativada.');
 
-    let resultCount = 0;
+    let accessToken = connection.access_token;
+    const tokenExpired = !accessToken || !connection.token_expires_at || new Date(connection.token_expires_at).getTime() < Date.now() + 60000;
+    if (tokenExpired && connection.refresh_token) {
+      const clientId = Deno.env.get('GOOGLE_CLIENT_ID');
+      const clientSecret = Deno.env.get('GOOGLE_CLIENT_SECRET');
+      if (!clientId || !clientSecret) throw new Error('OAuth Google incompleto: configure GOOGLE_CLIENT_ID e GOOGLE_CLIENT_SECRET nos secrets da Edge Function.');
+      const tokenResponse = await fetch('https://oauth2.googleapis.com/token', {
+        method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+        body: new URLSearchParams({ client_id: clientId, client_secret: clientSecret, refresh_token: connection.refresh_token, grant_type: 'refresh_token' }),
+      });
+      const tokenData = await tokenResponse.json();
+      if (!tokenResponse.ok || !tokenData.access_token) throw new Error(`Não foi possível renovar o token do Google: ${tokenData.error_description || tokenData.error || 'resposta inválida'}`);
+      accessToken = tokenData.access_token;
+      await supabase.from('google_calendar_connections').update({ access_token: accessToken, token_expires_at: new Date(Date.now() + Number(tokenData.expires_in || 3600) * 1000).toISOString() }).eq('id', connection.id);
+    }
+    if (!accessToken) throw new Error('Agenda ainda não autorizada. Use o botão Conectar com Google para autorizar relacionamentokasa@gmail.com.');
+
+    const calendarId = encodeURIComponent(connection.selected_calendar_id || 'primary');
+    const googleHeaders = { Authorization: `Bearer ${accessToken}` };
+    let resultCount = 0; const calendarBase = `https://www.googleapis.com/calendar/v3/calendars/${calendarId}`;
 
     // 1. PULL: Google -> KASA
     if (action === "sync-all" || action === "pull") {
       console.log("Action: Pulling from Google...");
-      const response = await fetch(`${gBase}/calendars/primary/events`, {
-        headers: gatewayHeaders,
+      const response = await fetch(`${calendarBase}/events?singleEvents=true&showDeleted=true`, {
+        headers: googleHeaders,
       });
 
       if (!response.ok) {
@@ -162,14 +154,14 @@ serve(async (req) => {
       };
 
       const method = eventData.google_event_id ? "PUT" : "POST";
-      const url = eventData.google_event_id 
-        ? `${gBase}/calendars/primary/events/${eventData.google_event_id}`
-        : `${gBase}/calendars/primary/events`;
+      const url = eventData.google_event_id
+        ? `${calendarBase}/events/${encodeURIComponent(eventData.google_event_id)}`
+        : `${calendarBase}/events`;
 
       const response = await fetch(url, {
         method,
         headers: {
-          ...gatewayHeaders,
+          ...googleHeaders,
           "Content-Type": "application/json",
         },
         body: JSON.stringify(gPayload)
@@ -191,7 +183,7 @@ serve(async (req) => {
     // 3. DELETE: KASA -> Google
     if (action === "delete-event" && googleEventId) {
       console.log(`Action: Deleting event from Google: ${googleEventId}`);
-      const response = await fetch(`${gBase}/calendars/primary/events/${googleEventId}`, {
+      const response = await fetch(`https://connector-gateway.lovable.dev/google_calendar/calendar/v3/calendars/primary/events/${googleEventId}`, {
         method: "DELETE",
         headers: gatewayHeaders,
       });

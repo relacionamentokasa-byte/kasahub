@@ -67,17 +67,16 @@ export function GoogleCalendarIntegration() {
   const handleConnect = async () => {
     setIsConnecting(true);
     try {
-      await updateMutation.mutateAsync({
-        google_account_email: COMPANY_GOOGLE_ACCOUNT,
-        is_sync_enabled: true,
-        is_bidirectional: true,
-        selected_calendar_id: "primary",
+      const { data: { session } } = await supabase.auth.getSession();
+      if (!session?.access_token) throw new Error("Sessão expirada. Entre novamente no Kasa Hub.");
+      const response = await fetch("/api/integrations/google-calendar/authorize", {
+        headers: { Authorization: `Bearer ${session.access_token}` },
       });
-      toast.success("Agenda central da Kasa configurada.");
+      if (!response.ok) throw new Error(await response.text());
+      window.location.assign(response.url);
     } catch (error) {
       console.error(error);
-      toast.error("Erro ao configurar a agenda central.");
-    } finally {
+      toast.error(error instanceof Error ? error.message : "Erro ao iniciar autorização Google.");
       setIsConnecting(false);
     }
   };
