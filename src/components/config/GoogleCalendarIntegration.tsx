@@ -45,7 +45,6 @@ export function GoogleCalendarIntegration() {
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["google-calendar-connection"] });
       toast.success("Integração desconectada.");
-      setEmailInput("");
     },
   });
 
