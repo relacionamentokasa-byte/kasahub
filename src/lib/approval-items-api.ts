@@ -88,7 +88,11 @@ export async function listApprovalItems(filters?: {
   client_id?: string;
   status?: ApprovalItemStatus;
 }): Promise<ApprovalItem[]> {
-  let q = sb.from("approval_items").select("*").order("created_at", { ascending: false });
+  let q = sb
+    .from("approval_items")
+    .select("*")
+    .order("sort_order", { ascending: true })
+    .order("created_at", { ascending: false });
   if (filters?.client_id) q = q.eq("client_id", filters.client_id);
   if (filters?.status) q = q.eq("status", filters.status);
   const { data, error } = await q;
@@ -100,6 +104,17 @@ export async function deleteApprovalItem(id: string) {
   const { error } = await sb.from("approval_items").delete().eq("id", id);
   if (error) throw error;
 }
+
+export async function reorderApprovalItems(items: Array<{ id: string; sort_order: number }>) {
+  const results = await Promise.all(
+    items.map(({ id, sort_order }) =>
+      sb.from("approval_items").update({ sort_order }).eq("id", id),
+    ),
+  );
+  const failed = results.find((result) => result.error);
+  if (failed?.error) throw failed.error;
+}
+
 
 export async function archiveApprovalItem(id: string) {
   const { error } = await sb
@@ -122,6 +137,7 @@ export async function listJobApprovalItems(jobId: string): Promise<ApprovalItem[
     .from("approval_items")
     .select("*")
     .eq("job_id", jobId)
+    .order("sort_order", { ascending: true })
     .order("created_at", { ascending: false });
   if (error) throw error;
   return (data ?? []) as ApprovalItem[];

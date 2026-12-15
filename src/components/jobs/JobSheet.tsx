@@ -99,6 +99,8 @@ import {
   MessageSquare,
   Lock,
   GripVertical,
+  ArrowUp,
+  ArrowDown,
   Clapperboard,
   ClipboardList,
   Download,
@@ -114,6 +116,7 @@ import {
   archiveApprovalItem,
   unarchiveApprovalItem,
   listApprovalItemComments,
+  reorderApprovalItems,
   type ApprovalItem,
 } from "@/lib/approval-items-api";
 
@@ -615,6 +618,70 @@ export function JobSheet({
     queryFn: () => listJobApprovalItems(job!.id),
     enabled: !!job,
   });
+  const [orderedApprovalItems, setOrderedApprovalItems] = useState<ApprovalItem[]>([]);
+  const [draggedApprovalId, setDraggedApprovalId] = useState<string | null>(null);
+
+  useEffect(() => {
+    setOrderedApprovalItems(
+      [...approvalItems].sort(
+        (a, b) => (a.sort_order ?? 0) - (b.sort_order ?? 0) || a.created_at.localeCompare(b.created_at),
+      ),
+    );
+  }, [approvalItems]);
+
+  const reorderApprovalMut = useMutation({
+    mutationFn: (items: ApprovalItem[]) =>
+      reorderApprovalItems(items.map((item, index) => ({ id: item.id, sort_order: index }))),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ["job-approval-items", job?.id] });
+      qc.invalidateQueries({ queryKey: ["approval-items"] });
+      toast.success("Ordem do feed atualizada");
+    },
+    onError: (e: Error) => {
+      setOrderedApprovalItems(
+        [...approvalItems].sort(
+          (a, b) => (a.sort_order ?? 0) - (b.sort_order ?? 0) || a.created_at.localeCompare(b.created_at),
+        ),
+      );
+      toast.error(e.message);
+    },
+  });
+
+  const moveApprovalItem = (id: string, direction: -1 | 1) => {
+    const index = orderedApprovalItems.findIndex((item) => item.id === id);
+    const target = index + direction;
+    if (index < 0 || target < 0 || target >= orderedApprovalItems.length) return;
+    const next = [...orderedApprovalItems];
+    [next[index], next[target]] = [next[target], next[index]];
+    setOrderedApprovalItems(next);
+    reorderApprovalMut.mutate(next);
+  };
+
+  const handleApprovalDragStart = (
+    event: React.DragEvent<HTMLDivElement>,
+    id: string,
+  ) => {
+    event.dataTransfer.effectAllowed = "move";
+    event.dataTransfer.setData("text/plain", id);
+    setDraggedApprovalId(id);
+  };
+  const handleApprovalDrop = (
+    event: React.DragEvent<HTMLDivElement>,
+    targetId: string,
+  ) => {
+    event.preventDefault();
+    const sourceId = event.dataTransfer.getData("text/plain") || draggedApprovalId;
+    if (!sourceId || sourceId === targetId) return;
+    const from = orderedApprovalItems.findIndex((item) => item.id === sourceId);
+    const to = orderedApprovalItems.findIndex((item) => item.id === targetId);
+    if (from < 0 || to < 0) return;
+    const next = [...orderedApprovalItems];
+    const [moved] = next.splice(from, 1);
+    next.splice(to, 0, moved);
+    setOrderedApprovalItems(next);
+    setDraggedApprovalId(null);
+    reorderApprovalMut.mutate(next);
+  };
 
   const archiveApprovalMut = useMutation({
     mutationFn: (id: string) => archiveApprovalItem(id),
@@ -1585,13 +1652,31 @@ export function JobSheet({
                           Enviados para Aprovação ({approvalItems.length})
                         </span>
                         <div className="space-y-1.5">
-                          {approvalItems.map((it: ApprovalItem) => (
+                          <p className="text-[10px] text-muted-foreground">Arraste as peças para definir a ordem no feed do cliente.</p>
+                          {orderedApprovalItems.map((it: ApprovalItem) => (
                             <div
                               key={it.id}
-                              className="flex items-center justify-between p-2 rounded-md bg-muted/30 border border-border/60 text-xs"
+                              draggable
+                              onDragStart={(event) => handleApprovalDragStart(event, it.id)}
+                              onDragOver={(event) => {
+                                event.preventDefault();
+                                event.dataTransfer.dropEffect = "move";
+                              }}
+                              onDrop={(event) => handleApprovalDrop(event, it.id)}
+                              onDragEnd={() => setDraggedApprovalId(null)}
+                              className={`flex cursor-grab items-center gap-2 rounded-md border border-border/60 bg-muted/30 p-2 text-xs active:cursor-grabbing ${draggedApprovalId === it.id ? "opacity-50" : ""}`}
                             >
-                              <span className="truncate font-medium">{it.title}</span>
-                              <span className="text-[10px] font-mono-kasa uppercase tracking-wider text-muted-foreground">
+                              <GripVertical className="size-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />
+                              <span className="min-w-0 flex-1 truncate font-medium">{it.title}</span>
+                              <div className="flex shrink-0 items-center gap-0.5">
+                                <button type="button" aria-label="Mover peça para cima" disabled={orderedApprovalItems[0]?.id === it.id} onClick={() => moveApprovalItem(it.id, -1)} className="rounded p-1 text-muted-foreground hover:bg-muted disabled:opacity-30">
+                                  <ArrowUp className="size-3" />
+                                </button>
+                                <button type="button" aria-label="Mover peça para baixo" disabled={orderedApprovalItems.at(-1)?.id === it.id} onClick={() => moveApprovalItem(it.id, 1)} className="rounded p-1 text-muted-foreground hover:bg-muted disabled:opacity-30">
+                                  <ArrowDown className="size-3" />
+                                </button>
+                              </div>
+                              <span className="shrink-0 text-[10px] font-mono-kasa uppercase tracking-wider text-muted-foreground">
                                 {it.status === "approved"
                                   ? "✓ Aprovado"
                                   : it.status === "rejected"

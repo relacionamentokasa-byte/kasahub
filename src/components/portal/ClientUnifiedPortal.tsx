@@ -2,6 +2,8 @@ import React, { useMemo, useState } from "react";
 import {
   Check,
   CheckCircle2,
+  ChevronLeft,
+  ChevronRight,
   Clock3,
   FileText,
   Images,
@@ -95,6 +97,7 @@ export function ClientUnifiedPortal({
   const [items, setItems] = useState<any[]>(approvalItems);
   const [filter, setFilter] = useState<Filter>("all");
   const [selectedPost, setSelectedPost] = useState<any | null>(null);
+  const [selectedSlideIndex, setSelectedSlideIndex] = useState(0);
   const [feedbackText, setFeedbackText] = useState("");
   const [isSubmitting, setIsSubmitting] = useState(false);
 
@@ -187,6 +190,7 @@ export function ClientUnifiedPortal({
 
   const openItem = (item: any) => {
     setFeedbackText(item.feedback || "");
+    setSelectedSlideIndex(0);
     setSelectedPost(item);
   };
 
@@ -404,7 +408,7 @@ export function ClientUnifiedPortal({
                   type="button"
                   onClick={() => openItem(item)}
                   aria-label={`${item.title} — ${statusLabel(item.status)}`}
-                  className="group relative aspect-square overflow-hidden bg-slate-100 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-[#0C1618]"
+                  className="group relative aspect-[4/5] overflow-hidden bg-slate-100 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-[#0C1618]"
                 >
                   {thumb && /\.(mp4|webm|mov)(\?|$)/i.test(thumb) ? (
                     <video src={thumb} muted playsInline preload="metadata" className="size-full object-cover" />
@@ -480,67 +484,112 @@ export function ClientUnifiedPortal({
           }
         }}
       >
-        <DialogContent className="max-h-[92vh] gap-0 overflow-y-auto p-0 sm:max-w-md [&>button]:hidden">
+        <DialogContent className="max-h-[92vh] w-[calc(100vw-1rem)] max-w-5xl gap-0 overflow-y-auto overflow-x-hidden p-0 sm:w-[calc(100vw-2rem)] [&>button]:hidden">
           {selectedPost && (
             <>
               <div
                 className="flex items-center justify-between px-4 py-3"
                 style={{ backgroundColor: coverColor }}
               >
-                <DialogHeader className="space-y-0 pr-8 text-left">
-                  <DialogTitle className="text-[13px] font-bold leading-snug text-white">
+                <DialogHeader className="min-w-0 space-y-0 pr-8 text-left">
+                  <DialogTitle className="truncate text-[13px] font-bold leading-snug text-white">
                     {selectedPost.title}
                   </DialogTitle>
                 </DialogHeader>
               </div>
 
-              {/* Mídia: vídeo, slides ou imagem única */}
-              {selectedPost.content_type === "video" && selectedPost.content_url ? (
-                <video
-                  src={selectedPost.content_url}
-                  controls
-                  className="max-h-[60vh] w-full bg-slate-950 object-contain"
-                />
-              ) : selectedSlides.length > 0 ? (
-                <div className="flex snap-x snap-mandatory gap-px overflow-x-auto bg-slate-950 [&::-webkit-scrollbar]:hidden [scrollbar-width:none]">
-                  {selectedSlides.map((slide: any, index: number) => (
-                    <div key={slide.id || index} className="relative shrink-0 snap-center">
-                      {slide.kind === "video" ? (
-                        <video
-                          src={slide.url}
-                          controls
-                          className="h-[340px] w-[280px] bg-slate-950 object-contain"
-                        />
-                      ) : (
-                        <img
-                          src={slide.thumbnail_url || slide.url}
-                          alt={`Slide ${index + 1}`}
-                          className="h-[340px] w-[280px] bg-slate-950 object-contain"
-                        />
-                      )}
-                      <span className="absolute bottom-2 right-2 rounded-full bg-black/60 px-2 py-0.5 text-[10px] font-medium text-white">
-                        {index + 1}/{selectedSlides.length}
-                      </span>
+              <div className="grid min-h-0 min-w-0 lg:grid-cols-[minmax(0,1.15fr)_minmax(18rem,0.85fr)]">
+                <div className="flex min-w-0 items-center justify-center bg-white p-0 sm:p-2">
+                  {/* Mídia: sempre contida em uma moldura 4:5 */}
+                  {selectedPost.content_type === "video" && selectedPost.content_url ? (
+                    <div className="relative aspect-[4/5] max-h-[68vh] w-full max-w-[min(58vw,540px)] overflow-hidden bg-white">
+                      <video
+                        src={selectedPost.content_url}
+                        controls
+                        className="h-full w-full object-contain"
+                      />
                     </div>
-                  ))}
+                  ) : selectedSlides.length > 0 ? (
+                    <div className="relative aspect-[4/5] max-h-[68vh] w-full max-w-[min(58vw,540px)] overflow-hidden bg-white">
+                      <div
+                        className="flex h-full w-full touch-pan-y transition-transform duration-200 ease-out"
+                        style={{ transform: `translateX(-${selectedSlideIndex * 100}%)` }}
+                        onPointerDown={(event) => {
+                          (event.currentTarget as HTMLElement).dataset.dragStartX = String(event.clientX);
+                        }}
+                        onPointerUp={(event) => {
+                          const startX = Number((event.currentTarget as HTMLElement).dataset.dragStartX);
+                          const delta = event.clientX - startX;
+                          if (Math.abs(delta) < 40) return;
+                          setSelectedSlideIndex((current) =>
+                            Math.max(
+                              0,
+                              Math.min(
+                                selectedSlides.length - 1,
+                                current + (delta < 0 ? 1 : -1),
+                              ),
+                            ),
+                          );
+                        }}
+                      >
+                        {selectedSlides.map((slide: any, index: number) => (
+                          <div
+                            key={slide.id || index}
+                            className="relative flex h-full min-w-full shrink-0 grow-0 basis-full items-center justify-center"
+                          >
+                            {slide.kind === "video" ? (
+                              <video src={slide.url} controls className="h-full w-full object-contain" />
+                            ) : (
+                              <img
+                                src={slide.thumbnail_url || slide.url}
+                                alt={`Slide ${index + 1}`}
+                                className="h-full w-full object-contain"
+                              />
+                            )}
+                            <span className="pointer-events-none absolute bottom-2 right-2 rounded-full bg-black/60 px-2 py-0.5 text-[10px] font-medium text-white">
+                              {index + 1}/{selectedSlides.length}
+                            </span>
+                          </div>
+                        ))}
+                      </div>
+                      {selectedSlideIndex > 0 && (
+                        <button
+                          type="button"
+                          aria-label="Slide anterior"
+                          onClick={() => setSelectedSlideIndex((current) => current - 1)}
+                          className="absolute left-2 top-1/2 inline-flex size-9 -translate-y-1/2 items-center justify-center rounded-full bg-black/60 text-white transition hover:bg-black/80"
+                        >
+                          <ChevronLeft className="size-5" />
+                        </button>
+                      )}
+                      {selectedSlideIndex < selectedSlides.length - 1 && (
+                        <button
+                          type="button"
+                          aria-label="Próximo slide"
+                          onClick={() => setSelectedSlideIndex((current) => current + 1)}
+                          className="absolute right-2 top-1/2 inline-flex size-9 -translate-y-1/2 items-center justify-center rounded-full bg-black/60 text-white transition hover:bg-black/80"
+                        >
+                          <ChevronRight className="size-5" />
+                        </button>
+                      )}
+                    </div>
+                  ) : selectedThumb ? (
+                    <div className="relative aspect-[4/5] max-h-[68vh] w-full max-w-[min(58vw,540px)] overflow-hidden bg-white">
+                      <img src={selectedThumb} alt={selectedPost.title} className="h-full w-full object-contain" />
+                    </div>
+                  ) : selectedPost.content_text ? (
+                    <div className="flex min-h-[420px] max-h-[68vh] w-full max-w-[540px] items-center justify-center overflow-y-auto whitespace-pre-line px-8 py-8 text-[13px] leading-relaxed text-white/80">
+                      {selectedPost.content_text}
+                    </div>
+                  ) : (
+                    <div className="flex min-h-[420px] items-center justify-center text-slate-400">
+                      <FileText className="size-10" strokeWidth={1.5} />
+                    </div>
+                  )}
                 </div>
-              ) : selectedThumb ? (
-                <img
-                  src={selectedThumb}
-                  alt={selectedPost.title}
-                  className="max-h-[60vh] w-full bg-slate-950 object-contain"
-                />
-              ) : selectedPost.content_text ? (
-                <div className="max-h-[50vh] overflow-y-auto whitespace-pre-line px-5 py-5 text-[13px] leading-relaxed text-slate-700">
-                  {selectedPost.content_text}
-                </div>
-              ) : (
-                <div className="flex h-56 items-center justify-center bg-slate-100 text-slate-400">
-                  <FileText className="size-10" strokeWidth={1.5} />
-                </div>
-              )}
 
-              <div className="space-y-4 px-4 pb-5 pt-4">
+                <div className="min-w-0 border-t border-slate-100 bg-white lg:border-l lg:border-t-0">
+                  <div className="space-y-4 px-4 pb-5 pt-4">
                 <div className="flex items-center gap-2">
                   <span
                     className={`inline-flex items-center gap-1 rounded-full px-2 py-1 text-[10px] font-semibold ${
@@ -612,6 +661,8 @@ export function ClientUnifiedPortal({
                     <ThumbsUp className="mr-1.5 size-3.5" />
                     {selectedPost.status === "approved" ? "Reaprovar" : "Aprovar"}
                   </Button>
+                </div>
+                  </div>
                 </div>
               </div>
             </>
