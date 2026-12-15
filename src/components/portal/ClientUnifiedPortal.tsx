@@ -480,7 +480,7 @@ export function ClientUnifiedPortal({
           }
         }}
       >
-        <DialogContent className="max-h-[92vh] gap-0 overflow-y-auto p-0 sm:max-w-md">
+        <DialogContent className="max-h-[92vh] gap-0 overflow-y-auto p-0 sm:max-w-md [&>button]:hidden">
           {selectedPost && (
             <>
               <div

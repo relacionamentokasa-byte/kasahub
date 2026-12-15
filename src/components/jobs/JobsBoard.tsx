@@ -14,6 +14,7 @@ import {
   DndContext,
   DragOverlay,
   PointerSensor,
+  TouchSensor,
   useDraggable,
   useDroppable,
   useSensor,
@@ -361,7 +362,12 @@ export function JobsBoard({
     setNewStage(stages[0] || null);
   };
 
-  const sensors = useSensors(useSensor(PointerSensor, { activationConstraint: { distance: 5 } }));
+  const sensors = useSensors(
+    useSensor(PointerSensor, { activationConstraint: { distance: 8 } }),
+    useSensor(TouchSensor, {
+      activationConstraint: { delay: 180, tolerance: 8 },
+    }),
+  );
 
   const filtered = useMemo(() => {
     // Se não houver jobs, retorna array vazio
@@ -997,8 +1003,13 @@ export function JobsBoard({
       )}
 
       {viewMode === "kanban" ? (
-        <div className="flex-1 overflow-x-auto px-4 sm:px-6 lg:px-10 pb-10 scroll-smooth snap-x">
-          <DndContext sensors={sensors} onDragStart={onDragStart} onDragEnd={onDragEnd}>
+        <div className="flex-1 overflow-x-auto px-4 sm:px-6 lg:px-10 pb-10 snap-x">
+          <DndContext
+            sensors={sensors}
+            autoScroll={false}
+            onDragStart={onDragStart}
+            onDragEnd={onDragEnd}
+          >
             <div className="flex gap-3 sm:gap-4 min-w-max h-full">
               {stages.map((stage) => {
                 const cards = byStage.get(stage.id) ?? [];

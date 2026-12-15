@@ -24,9 +24,6 @@ export function GoogleCalendarIntegration() {
   const queryClient = useQueryClient();
   const [isConnecting, setIsConnecting] = useState(false);
   const [isSyncing, setIsSyncing] = useState(false);
-  const [emailInput, setEmailInput] = useState("");
-
-
   const { data: connection, isLoading } = useQuery({
     queryKey: ["google-calendar-connection"],
     queryFn: fetchGoogleCalendarConnection,
@@ -52,25 +49,21 @@ export function GoogleCalendarIntegration() {
     },
   });
 
-  const handleConnect = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!emailInput || !emailInput.includes("@")) {
-      toast.error("Por favor, insira um e-mail válido.");
-      return;
-    }
+  const COMPANY_GOOGLE_ACCOUNT = "relacionamentokasa@gmail.com";
 
+  const handleConnect = async () => {
     setIsConnecting(true);
     try {
       await updateMutation.mutateAsync({
-        google_account_email: emailInput,
+        google_account_email: COMPANY_GOOGLE_ACCOUNT,
         is_sync_enabled: true,
         is_bidirectional: true,
-        selected_calendar_id: 'primary'
+        selected_calendar_id: "primary",
       });
-      toast.success("Conta Google vinculada com sucesso!");
+      toast.success("Agenda central da Kasa configurada.");
     } catch (error) {
       console.error(error);
-      toast.error("Erro ao vincular conta Google.");
+      toast.error("Erro ao configurar a agenda central.");
     } finally {
       setIsConnecting(false);
     }
@@ -126,7 +119,8 @@ export function GoogleCalendarIntegration() {
           <div>
             <h3 className="text-lg font-display">Google Calendar</h3>
             <p className="text-sm text-foreground/60">
-              Sincronize compromissos, jobs e prazos do KASA HUB com sua agenda Google.
+              Sincronize compromissos, jobs e prazos com a agenda central da empresa.
+              <span className="mt-1 block text-xs font-medium text-primary">relacionamentokasa@gmail.com</span>
             </p>
           </div>
         </div>
@@ -148,22 +142,10 @@ export function GoogleCalendarIntegration() {
             </div>
           </div>
         ) : (
-          <form onSubmit={handleConnect} className="flex items-center gap-2">
-            <div className="relative">
-              <input
-                type="email"
-                placeholder="seu-email@gmail.com"
-                value={emailInput}
-                onChange={(e) => setEmailInput(e.target.value)}
-                className="h-9 w-64 rounded-md border border-input bg-background px-3 py-1 text-sm shadow-sm transition-colors file:border-0 file:bg-transparent file:text-sm file:font-medium placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-50"
-                required
-              />
-            </div>
-            <Button type="submit" disabled={isConnecting}>
-              {isConnecting ? <Loader2 className="size-4 mr-2 animate-spin" /> : <ExternalLink className="size-4 mr-2" />}
-              Vincular Conta
-            </Button>
-          </form>
+          <Button type="button" onClick={handleConnect} disabled={isConnecting}>
+            {isConnecting ? <Loader2 className="mr-2 size-4 animate-spin" /> : <ExternalLink className="mr-2 size-4" />}
+            Configurar agenda central
+          </Button>
         )}
       </div>
 

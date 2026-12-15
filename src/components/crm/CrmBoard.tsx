@@ -708,7 +708,8 @@ function LeadCardInner({
   const qc = useQueryClient();
   const navigate = useNavigate();
   const days = daysBetween(lead.updated_at || lead.created_at);
-  const isStalled = days >= 5;
+  const isClosed = !!lead.won_at || !!lead.lost_reason;
+  const isStalled = !isClosed && days >= 5;
 
   const updateOwnerMut = useMutation({
     mutationFn: (newOwnerId: string | null) => updateLead(lead.id, { owner_id: newOwnerId }),

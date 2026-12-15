@@ -205,8 +205,19 @@ function Inner({ lead, stages, onClose }: { lead: Lead; stages: Stage[]; onClose
         <div className="flex items-start justify-between gap-3">
           <div className="min-w-0 flex-1">
             <div className="flex items-center gap-2 flex-wrap">
-              <SheetTitle className="font-display text-lg font-bold tracking-tight text-foreground truncate">
-                {lead.name}
+              <SheetTitle asChild>
+                <Input
+                  value={form.name ?? ""}
+                  onChange={(e) => setForm({ ...form, name: e.target.value })}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter") {
+                      e.preventDefault();
+                      saveMut.mutate();
+                    }
+                  }}
+                  className="h-8 min-w-0 border-transparent bg-transparent px-0 font-display text-lg font-bold tracking-tight text-foreground shadow-none focus-visible:border-border focus-visible:bg-background focus-visible:px-2"
+                  aria-label="Título do lead"
+                />
               </SheetTitle>
               {isWon && (
                 <span className="text-[10px] uppercase font-mono-kasa bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 font-bold px-2 py-0.5 rounded-full flex items-center gap-1 border border-emerald-500/25">
