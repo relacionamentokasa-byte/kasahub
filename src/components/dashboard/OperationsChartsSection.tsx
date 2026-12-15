@@ -284,6 +284,7 @@ export function OperationsChartsSection({ jobs = [], clients = [] }: OperationsC
             ))}
           </div>
         </Card>
-      </div>    </div>
+      </div>
+    </div>
   );
 }
