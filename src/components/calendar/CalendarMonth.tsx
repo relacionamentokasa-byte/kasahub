@@ -92,85 +92,70 @@ export function CalendarMonth({ clientId, filter, onSelectEvent }: Props) {
   const today = new Date().toDateString();
 
   return (
-    <div className="space-y-4">
-      <div className="flex flex-wrap items-center justify-between gap-4 px-2">
-        <h3 className="font-display text-2xl capitalize">{monthLabel}</h3>
-        <div className="flex items-center gap-1 bg-background/50 p-1 rounded-lg border border-border">
-          <Button variant="ghost" size="icon" className="size-8" onClick={() => setCursor(new Date(cursor.getFullYear(), cursor.getMonth() - 1, 1))}>
+    <div className="space-y-5">
+      <div className="flex flex-wrap items-end justify-between gap-4 rounded-2xl border border-border/70 bg-card px-4 py-4 shadow-xs sm:px-5">
+        <div>
+          <p className="mb-1 text-[10px] font-mono-kasa uppercase tracking-[0.16em] text-muted-foreground">Agenda da equipe</p>
+          <h3 className="font-display text-2xl font-bold capitalize tracking-tight text-foreground sm:text-3xl">{monthLabel}</h3>
+          <p className="mt-1 text-xs text-muted-foreground">{filteredEvents.length} compromisso{filteredEvents.length === 1 ? "" : "s"} neste período</p>
+        </div>
+        <div className="flex items-center gap-1 rounded-xl border border-border/70 bg-background p-1 shadow-xs">
+          <Button variant="ghost" size="icon" className="size-8 rounded-lg" aria-label="Mês anterior" onClick={() => setCursor(new Date(cursor.getFullYear(), cursor.getMonth() - 1, 1))}>
             <ChevronLeft className="size-4" />
           </Button>
-          <Button variant="ghost" size="sm" className="h-8 text-xs px-3" onClick={() => { const d = new Date(); d.setDate(1); setCursor(d); }}>Hoje</Button>
-          <Button variant="ghost" size="icon" className="size-8" onClick={() => setCursor(new Date(cursor.getFullYear(), cursor.getMonth() + 1, 1))}>
+          <Button variant="ghost" size="sm" className="h-8 rounded-lg px-3 text-xs font-semibold" onClick={() => { const d = new Date(); d.setDate(1); setCursor(d); }}>Hoje</Button>
+          <Button variant="ghost" size="icon" className="size-8 rounded-lg" aria-label="Próximo mês" onClick={() => setCursor(new Date(cursor.getFullYear(), cursor.getMonth() + 1, 1))}>
             <ChevronRight className="size-4" />
           </Button>
         </div>
       </div>
 
-      <div className="grid grid-cols-7 gap-px bg-border border-y border-border overflow-x-auto">
-        {["Dom", "Seg", "Ter", "Qua", "Qui", "Sex", "Sáb"].map((d) => (
-          <div key={d} className="bg-surface p-2 text-[10px] font-mono-kasa capitalize text-foreground/40 text-center min-w-[100px]">
-            {d}
-          </div>
-        ))}
-        {days.map((d, i) => {
-          const inMonth = d.getMonth() === cursor.getMonth();
-          const isToday = d.toDateString() === today;
-          const dayEvents = eventsByDay[d.toDateString()] || [];
-          return (
-            <div
-              key={i}
-              className={cn(
-                "bg-background min-h-[120px] p-2 flex flex-col gap-1 border-r border-border last:border-r-0 min-w-[100px]",
-                !inMonth && "bg-background/40",
-                isToday && "relative after:absolute after:inset-0 after:ring-1 after:ring-primary/30 after:pointer-events-none",
-              )}
-            >
-              <span className={cn(
-                "text-[10px] font-mono-kasa flex items-center justify-center size-5 rounded-full", 
-                isToday ? "bg-primary text-primary-foreground" : "text-foreground/50"
-              )}>
-                {d.getDate()}
-              </span>
-              <div className="flex flex-col gap-1 mt-1">
-                {dayEvents.slice(0, 4).map((e) => (
-                  <TooltipProvider key={e.id}>
-                    <Tooltip>
-                      <TooltipTrigger asChild>
-                        <button
-                          onClick={() => onSelectEvent?.(e)}
-                          className={cn(
-                            "text-[9px] px-1.5 py-1 rounded-md border text-left truncate transition-colors",
-                            (e as any).source === 'google' ? KIND_COLOR.google : (KIND_COLOR[e.kind as keyof typeof KIND_COLOR] || KIND_COLOR.other),
-                          )}
-                        >
-                          {e.title}
-                        </button>
-                      </TooltipTrigger>
-                      <TooltipContent side="right" className="bg-surface border-border text-xs">
-                        <p className="font-bold mb-1">{e.title}</p>
-                        <p className="opacity-70">{new Date(e.starts_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</p>
-                        {e.description && <p className="mt-1 italic">{e.description}</p>}
-                      </TooltipContent>
-                    </Tooltip>
-                  </TooltipProvider>
-                ))}
-                {dayEvents.length > 4 && (
-                  <button className="text-[9px] text-foreground/40 font-mono-kasa hover:text-primary transition-colors text-center py-1">
-                    + {dayEvents.length - 4} mais
-                  </button>
-                )}
-              </div>
+      <div className="overflow-x-auto rounded-2xl border border-border/80 bg-border/70 shadow-xs">
+        <div className="grid min-w-[760px] grid-cols-7 gap-px">
+          {["Dom", "Seg", "Ter", "Qua", "Qui", "Sex", "Sáb"].map((d, i) => (
+            <div key={d} className={cn("bg-muted/70 px-3 py-2.5 text-[10px] font-semibold uppercase tracking-[0.12em] text-muted-foreground", i === 0 || i === 6 ? "text-muted-foreground/60" : "")}>
+              {d}
             </div>
-          );
-        })}
+          ))}
+          {days.map((d, i) => {
+            const inMonth = d.getMonth() === cursor.getMonth();
+            const isToday = d.toDateString() === today;
+            const dayEvents = eventsByDay[d.toDateString()] || [];
+            return (
+              <div key={i} className={cn("group min-h-[140px] bg-card p-2.5 transition-colors hover:bg-muted/20", !inMonth && "bg-muted/10", isToday && "bg-primary/[0.035] ring-1 ring-inset ring-primary/40")}>
+                <div className="mb-2 flex items-center justify-between">
+                  <span className={cn("flex size-7 items-center justify-center rounded-full text-xs font-semibold", isToday ? "bg-primary text-primary-foreground shadow-sm" : inMonth ? "text-foreground" : "text-muted-foreground/40")}>
+                    {d.getDate()}
+                  </span>
+                  {dayEvents.length > 0 && <span className="text-[9px] text-muted-foreground/60">{dayEvents.length}</span>}
+                </div>
+                <div className="flex flex-col gap-1.5">
+                  {dayEvents.slice(0, 4).map((e) => {
+                    const tone = (e as any).source === "google" ? KIND_COLOR.google : (KIND_COLOR[e.kind as keyof typeof KIND_COLOR] || KIND_COLOR.other);
+                    const time = new Date(e.starts_at).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+                    return (
+                      <TooltipProvider key={e.id}>
+                        <Tooltip>
+                          <TooltipTrigger asChild>
+                            <button onClick={() => onSelectEvent?.(e)} className={cn("w-full truncate rounded-lg border px-2 py-1.5 text-left text-[10px] leading-tight transition-all hover:-translate-y-px hover:shadow-xs", tone)}>
+                              <span className="mr-1 font-mono-kasa opacity-60">{time}</span>{e.title}
+                            </button>
+                          </TooltipTrigger>
+                          <TooltipContent side="right" className="max-w-xs border-border bg-card text-xs shadow-lg"><p className="font-bold">{e.title}</p><p className="mt-1 text-muted-foreground">{time}{e.description ? ` · ${e.description}` : ""}</p></TooltipContent>
+                        </Tooltip>
+                      </TooltipProvider>
+                    );
+                  })}
+                  {dayEvents.length > 4 && <button className="px-1 text-left text-[10px] font-semibold text-muted-foreground hover:text-primary">+ {dayEvents.length - 4} outros</button>}
+                </div>
+              </div>
+            );
+          })}
+        </div>
       </div>
 
-      <div className="flex flex-wrap gap-2 px-2">
-        {Object.entries(KIND_LABEL).map(([k, l]) => (
-          <Badge key={k} variant="outline" className={cn("text-[9px] font-mono-kasa uppercase tracking-wider", KIND_COLOR[k as keyof typeof KIND_COLOR])}>
-            {l}
-          </Badge>
-        ))}
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-2 px-1">
+        {Object.entries(KIND_LABEL).map(([k, l]) => <Badge key={k} variant="outline" className={cn("rounded-full px-2.5 py-1 text-[9px] font-medium", KIND_COLOR[k as keyof typeof KIND_COLOR])}>{l}</Badge>)}
       </div>
     </div>
   );
