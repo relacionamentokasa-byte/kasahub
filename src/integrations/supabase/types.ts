@@ -660,6 +660,7 @@ export type Database = {
           external_id: string | null
           google_calendar_id: string | null
           google_event_id: string | null
+          google_meet_url: string | null
           id: string
           kind: string | null
           last_synced_at: string | null
@@ -684,6 +685,7 @@ export type Database = {
           external_id?: string | null
           google_calendar_id?: string | null
           google_event_id?: string | null
+          google_meet_url?: string | null
           id?: string
           kind?: string | null
           last_synced_at?: string | null
@@ -707,6 +709,7 @@ export type Database = {
           external_id?: string | null
           google_calendar_id?: string | null
           google_event_id?: string | null
+          google_meet_url?: string | null
           id?: string
           kind?: string | null
           last_synced_at?: string | null
