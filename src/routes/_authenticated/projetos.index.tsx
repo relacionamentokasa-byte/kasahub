@@ -61,8 +61,17 @@ function ProjetosPage() {
       if (error) throw error;
       return id;
     },
-    onSuccess: () => {
+    onSuccess: (deletedProjectId) => {
+      // O projeto aparece em consultas diferentes (lista geral, cliente e gestor).
+      // Invalidar apenas ["projects"] deixava os caches das outras telas visíveis.
+      queryClient.removeQueries({
+        queryKey: ["projects", deletedProjectId],
+        exact: true,
+      });
       queryClient.invalidateQueries({ queryKey: ["projects"] });
+      queryClient.invalidateQueries({ queryKey: ["client-projects"] });
+      queryClient.invalidateQueries({ queryKey: ["manager", "projects"] });
+      queryClient.invalidateQueries({ queryKey: ["client-360"] });
       toast.success("Projeto removido com sucesso!");
     },
     onError: (e: Error) => toast.error(`Erro ao excluir: ${e.message}`),

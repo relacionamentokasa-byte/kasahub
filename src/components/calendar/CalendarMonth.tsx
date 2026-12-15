@@ -131,14 +131,22 @@ export function CalendarMonth({ clientId, filter, onSelectEvent }: Props) {
                 </div>
                 <div className="flex flex-col gap-1.5">
                   {dayEvents.slice(0, 4).map((e) => {
-                    const tone = (e as any).source === "google" ? KIND_COLOR.google : (KIND_COLOR[e.kind as keyof typeof KIND_COLOR] || KIND_COLOR.other);
                     const time = new Date(e.starts_at).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
                     return (
                       <TooltipProvider key={e.id}>
                         <Tooltip>
                           <TooltipTrigger asChild>
-                            <button onClick={() => onSelectEvent?.(e)} className={cn("w-full truncate rounded-lg border px-2 py-1.5 text-left text-[10px] leading-tight transition-all hover:-translate-y-px hover:shadow-xs", tone)}>
-                              <span className="mr-1 font-mono-kasa opacity-60">{time}</span>{e.title}
+                            <button onClick={() => onSelectEvent?.(e)} className={cn(
+                              "w-full truncate border-l-2 px-1.5 py-1 text-left text-[10px] leading-tight text-foreground/80 transition-colors hover:brightness-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-primary",
+                              (e as any).source === "google"
+                                ? "border-sky-500 bg-sky-500/10"
+                                : e.kind === "task"
+                                  ? "border-emerald-500 bg-emerald-500/10"
+                                  : e.kind === "deadline"
+                                    ? "border-rose-500 bg-rose-500/10"
+                                    : "border-primary bg-primary/10",
+                            )}>
+                              <span className="mr-1 text-[9px] text-muted-foreground">{time}</span>{e.title}
                             </button>
                           </TooltipTrigger>
                           <TooltipContent side="right" className="max-w-xs border-border bg-card text-xs shadow-lg"><p className="font-bold">{e.title}</p><p className="mt-1 text-muted-foreground">{time}{e.description ? ` · ${e.description}` : ""}</p></TooltipContent>
