@@ -35,6 +35,9 @@ export interface GCalEvent {
   end?: { dateTime?: string; date?: string };
   htmlLink?: string;
   hangoutLink?: string;
+  conferenceData?: {
+    entryPoints?: Array<{ entryPointType?: string; uri?: string }>;
+  };
   location?: string;
 }
 

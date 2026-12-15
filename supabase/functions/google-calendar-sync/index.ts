@@ -150,15 +150,26 @@ serve(async (req) => {
         summary: eventData.title,
         description: eventData.description,
         start: { dateTime: eventData.starts_at },
-        end: { dateTime: eventData.ends_at || new Date(new Date(eventData.starts_at).getTime() + 3600000).toISOString() }
+        end: { dateTime: eventData.ends_at || new Date(new Date(eventData.starts_at).getTime() + 3600000).toISOString() },
+        ...(eventData.kind === 'meeting' && !eventData.google_event_id
+          ? {
+              conferenceData: {
+                createRequest: {
+                  requestId: `kasa-${eventData.id}`,
+                  conferenceSolutionKey: { type: 'hangoutsMeet' },
+                },
+              },
+            }
+          : {}),
       };
 
-      const method = eventData.google_event_id ? "PUT" : "POST";
-      const url = eventData.google_event_id
+      const requestUrl = eventData.google_event_id
         ? `${calendarBase}/events/${encodeURIComponent(eventData.google_event_id)}`
-        : `${calendarBase}/events`;
+        : `${calendarBase}/events?conferenceDataVersion=1&sendUpdates=all`;
 
-      const response = await fetch(url, {
+      const method = eventData.google_event_id ? "PUT" : "POST";
+
+      const response = await fetch(requestUrl, {
         method,
         headers: {
           ...googleHeaders,
@@ -169,8 +180,15 @@ serve(async (req) => {
 
       if (response.ok) {
         const created = await response.json();
+        const meetUrl = created.hangoutLink
+          || created.conferenceData?.entryPoints?.find((entry: { entryPointType?: string; uri?: string }) => entry.entryPointType === 'video')?.uri
+          || null;
         await supabase.from('calendar_events')
-          .update({ google_event_id: created.id, last_synced_at: new Date().toISOString() })
+          .update({
+            google_event_id: created.id,
+            google_meet_url: meetUrl,
+            last_synced_at: new Date().toISOString(),
+          })
           .eq('id', eventData.id);
         resultCount = 1;
       } else {

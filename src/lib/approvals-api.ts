@@ -57,6 +57,7 @@ export interface CalendarEvent {
   ends_at: string | null;
   all_day: boolean;
   color: string | null;
+  google_meet_url?: string | null;
   created_by: string;
   created_at: string;
   updated_at: string;
@@ -267,6 +268,7 @@ export async function createCalendarEvent(input: {
   ends_at?: string | null;
   all_day?: boolean;
   color?: string;
+  google_meet_url?: string | null;
 }) {
   const { data: u } = await supabase.auth.getUser();
   const { data, error } = await sb

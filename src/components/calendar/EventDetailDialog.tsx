@@ -15,7 +15,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { Button } from "@/components/ui/button";
 import { Select, SelectTrigger, SelectValue, SelectContent, SelectItem } from "@/components/ui/select";
 import { toast } from "sonner";
-import { Trash2, Calendar, Clock, AlignLeft, Info, Loader2, Edit2 } from "lucide-react";
+import { Trash2, Calendar, Clock, AlignLeft, Info, Loader2, Edit2, Video, Copy, ExternalLink } from "lucide-react";
 
 export function EventDetailDialog({
   event,
@@ -178,6 +178,37 @@ export function EventDetailDialog({
                 <span>{new Date(event.starts_at).toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" })}</span>
               </div>
             </div>
+
+            {event.kind === "meeting" && event.google_meet_url && (
+              <div className="flex items-center justify-between gap-3 p-3 rounded-xl bg-sky-500/10 border border-sky-500/20">
+                <div className="flex items-center gap-2 min-w-0">
+                  <Video className="size-4 text-sky-600 shrink-0" />
+                  <div className="min-w-0">
+                    <p className="text-xs font-semibold text-foreground">Google Meet</p>
+                    <p className="text-[11px] text-muted-foreground truncate">{event.google_meet_url}</p>
+                  </div>
+                </div>
+                <div className="flex items-center gap-1 shrink-0">
+                  <Button
+                    variant="ghost"
+                    size="icon"
+                    className="size-8"
+                    title="Copiar link"
+                    onClick={() => {
+                      navigator.clipboard.writeText(event.google_meet_url!);
+                      toast.success("Link do Meet copiado!");
+                    }}
+                  >
+                    <Copy className="size-3.5" />
+                  </Button>
+                  <Button asChild size="sm" className="h-8 gap-1.5 text-xs">
+                    <a href={event.google_meet_url} target="_blank" rel="noreferrer">
+                      <ExternalLink className="size-3.5" /> Abrir
+                    </a>
+                  </Button>
+                </div>
+              </div>
+            )}
 
             {event.description && (
               <div className="space-y-1.5 p-3 rounded-xl bg-muted/20 border border-border/60">
