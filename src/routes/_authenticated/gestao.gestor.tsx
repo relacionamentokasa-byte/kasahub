@@ -288,6 +288,14 @@ function GestorPage() {
   const teamById = useMemo(() => new Map(team.map((member) => [member.id, member])), [team]);
   const freelancerById = useMemo(() => new Map(freelancers.map((freelancer) => [freelancer.id, freelancer])), [freelancers]);
 
+  const stepDueDate = (assignment: ChecklistAssignment) => {
+    const job = jobs.find((item) => item.id === assignment.job_id);
+    const dueDates = job?.custom_fields && typeof job.custom_fields === "object"
+      ? (job.custom_fields as { checklist_due_dates?: Record<string, string> }).checklist_due_dates
+      : undefined;
+    return dueDates?.[assignment.id] ?? null;
+  };
+
   const operationMembers = useMemo(() => {
     const today = todayIso();
     const endOfWeek = weekEndIso();
@@ -312,11 +320,28 @@ function GestorPage() {
           if (job.done_at || (job.status && !activeStatuses.has(job.status))) return false;
           return (job.main_responsible_id || job.assignee_id) === id;
         });
-        const overdue = activeJobs.filter((job) => !!job.due_date && job.due_date < today).length;
-        const dueThisWeek = activeJobs.filter((job) => !!job.due_date && job.due_date >= today && job.due_date <= endOfWeek).length;
-        const creativeSteps = creativeAssignments.filter(
+        const pendingSteps = creativeAssignments.filter(
           (assignment) => assignment.responsible_id === id && activeJobIds.has(assignment.job_id) && !assignment.done,
-        ).length;
+        );
+        const overdueJobIds = new Set(
+          activeJobs
+            .filter((job) => !!job.due_date && job.due_date < today)
+            .map((job) => job.id),
+        );
+        const dueThisWeekJobIds = new Set(
+          activeJobs
+            .filter((job) => !!job.due_date && job.due_date >= today && job.due_date <= endOfWeek)
+            .map((job) => job.id),
+        );
+        pendingSteps.forEach((assignment) => {
+          const due = stepDueDate(assignment);
+          if (!due) return;
+          if (due < today) overdueJobIds.add(assignment.job_id);
+          if (due >= today && due <= endOfWeek) dueThisWeekJobIds.add(assignment.job_id);
+        });
+        const overdue = overdueJobIds.size;
+        const dueThisWeek = dueThisWeekJobIds.size;
+        const creativeSteps = pendingSteps.length;
         return {
           id,
           name: internal ? memberName(internal) : "Responsável interno",
@@ -355,14 +380,6 @@ function GestorPage() {
         current.active += 1;
       }
       byFreelancer.set(partnerId, current);
-    };
-
-    const stepDueDate = (assignment: ChecklistAssignment) => {
-      const job = jobs.find((item) => item.id === assignment.job_id);
-      const dueDates = job?.custom_fields && typeof job.custom_fields === "object"
-        ? (job.custom_fields as { checklist_due_dates?: Record<string, string> }).checklist_due_dates
-        : undefined;
-      return dueDates?.[assignment.id] ?? null;
     };
 
     const markStepTiming = (partnerId: string, assignment: ChecklistAssignment) => {

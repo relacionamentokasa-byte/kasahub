@@ -1,19 +1,15 @@
 import { useMemo } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { fetchCalendarEvents, type CalendarEvent } from "@/lib/approvals-api";
-import { Card } from "@/components/ui/card";
-import { Badge } from "@/components/ui/badge";
-import { Calendar, Clock, MapPin } from "lucide-react";
-import { cn } from "@/lib/utils";
+import { Clock } from "lucide-react";
 
-const KIND_COLOR: Record<string, string> = {
-  meeting: "bg-sky-500/10 text-sky-600 dark:text-sky-400 border-sky-500/30",
-  task: "bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border-emerald-500/30",
-  approval: "bg-amber-500/10 text-amber-600 dark:text-amber-400 border-amber-500/30",
-  dme: "bg-purple-500/10 text-purple-600 dark:text-purple-400 border-purple-500/30",
-  deadline: "bg-rose-500/10 text-rose-600 dark:text-rose-400 border-rose-500/30",
-  google: "bg-sky-400/10 text-sky-600 dark:text-sky-400 border-sky-400/30 ring-1 ring-sky-400/20",
-  other: "bg-muted text-muted-foreground border-border/80",
+const KIND_LABEL: Record<string, string> = {
+  meeting: "Reunião",
+  task: "Tarefa",
+  approval: "Aprovação",
+  dme: "DME",
+  deadline: "Prazo",
+  other: "Evento",
 };
 
 interface Props {
@@ -42,62 +38,83 @@ export function CalendarList({ clientId, filter, onSelectEvent }: Props) {
     return [...list].sort((a, b) => new Date(a.starts_at).getTime() - new Date(b.starts_at).getTime());
   }, [events, filter]);
 
-  if (isLoading) return <div className="py-20 text-center animate-pulse text-foreground/40">Carregando eventos...</div>;
+  if (isLoading) {
+    return (
+      <div className="py-16 text-center text-sm text-muted-foreground">
+        Carregando eventos...
+      </div>
+    );
+  }
 
   if (filteredEvents.length === 0) {
     return (
-      <div className="py-20 text-center bg-surface rounded-2xl border border-dashed border-border">
-        <p className="text-foreground/40 font-mono-kasa uppercase text-xs">Nenhum evento encontrado para os filtros selecionados.</p>
+      <div className="border-y border-dashed border-border py-16 text-center">
+        <p className="text-sm text-muted-foreground">
+          Nenhum evento encontrado para os filtros selecionados.
+        </p>
       </div>
     );
   }
 
   return (
-    <div className="space-y-4">
-      <div className="grid grid-cols-1 gap-3">
-        {filteredEvents.map((e) => {
-          const date = new Date(e.starts_at);
-          return (
-            <Card 
-              key={e.id}
-              onClick={() => onSelectEvent?.(e)}
-              className="p-4 bg-background border-border hover:border-primary/50 transition-all cursor-pointer group flex items-start gap-4"
-            >
-              <div className="flex flex-col items-center justify-center min-w-[60px] p-2 rounded-xl bg-surface border border-border">
-                <span className="text-[10px] font-mono-kasa uppercase text-foreground/40">{date.toLocaleDateString("pt-BR", { month: 'short' })}</span>
-                <span className="text-2xl font-bold text-primary">{date.getDate()}</span>
+    <div className="divide-y divide-border/70 border-y border-border/70">
+      {filteredEvents.map((e) => {
+        const date = new Date(e.starts_at);
+        const isGoogle = (e as any).source === "google";
+        const kindLabel = isGoogle
+          ? "Google Calendar"
+          : KIND_LABEL[e.kind] || KIND_LABEL.other;
+
+        return (
+          <button
+            key={e.id}
+            type="button"
+            onClick={() => onSelectEvent?.(e)}
+            className="group grid w-full grid-cols-[4.5rem_minmax(0,1fr)] gap-4 px-1 py-4 text-left transition-colors hover:bg-muted/35 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-primary sm:grid-cols-[5.5rem_minmax(0,1fr)] sm:gap-6"
+          >
+            <div className="border-r border-border/60 pr-4 text-right sm:pr-5">
+              <p className="text-[11px] font-medium capitalize text-muted-foreground">
+                {date.toLocaleDateString("pt-BR", { weekday: "short" })}
+              </p>
+              <p className="mt-1 font-display text-xl font-semibold leading-none text-foreground">
+                {date.getDate()}
+              </p>
+              <p className="mt-1 text-[11px] text-muted-foreground">
+                {date.toLocaleDateString("pt-BR", { month: "short" })}
+              </p>
+            </div>
+
+            <div className="min-w-0">
+              <div className="flex items-start justify-between gap-3">
+                <h4 className="min-w-0 truncate text-[15px] font-medium text-foreground transition-colors group-hover:text-primary sm:text-base">
+                  {e.title}
+                </h4>
+                <span className="flex shrink-0 items-center gap-1.5 text-xs text-muted-foreground">
+                  <Clock className="size-3.5" aria-hidden="true" />
+                  {date.toLocaleTimeString("pt-BR", {
+                    hour: "2-digit",
+                    minute: "2-digit",
+                  })}
+                </span>
               </div>
 
-              <div className="flex-1 space-y-2">
-                <div className="flex items-start justify-between gap-4">
-                  <div>
-                    <h4 className="font-bold text-lg group-hover:text-primary transition-colors">{e.title}</h4>
-                    <div className="flex flex-wrap items-center gap-3 mt-1">
-                      <div className="flex items-center gap-1.5 text-xs text-foreground/40">
-                        <Clock className="size-3.5" />
-                        <span>{date.toLocaleTimeString("pt-BR", { hour: '2-digit', minute: '2-digit' })}</span>
-                      </div>
-                      <Badge 
-                        variant="outline" 
-                        className={cn(
-                          "text-[9px] uppercase font-mono-kasa",
-                          (e as any).source === 'google' ? KIND_COLOR.google : (KIND_COLOR[e.kind as keyof typeof KIND_COLOR] || KIND_COLOR.other)
-                        )}
-                      >
-                        {e.kind}
-                      </Badge>
-                    </div>
-                  </div>
-                </div>
-
-                {e.description && (
-                  <p className="text-sm text-foreground/60 line-clamp-2 italic">{e.description}</p>
-                )}
+              <div className="mt-1.5 flex items-center gap-2 text-xs text-muted-foreground">
+                <span
+                  className={`size-1.5 rounded-full ${isGoogle ? "bg-sky-500" : "bg-primary"}`}
+                  aria-hidden="true"
+                />
+                <span>{kindLabel}</span>
               </div>
-            </Card>
-          );
-        })}
-      </div>
+
+              {e.description && (
+                <p className="mt-2 line-clamp-2 max-w-2xl text-sm leading-relaxed text-muted-foreground">
+                  {e.description}
+                </p>
+              )}
+            </div>
+          </button>
+        );
+      })}
     </div>
   );
 }
