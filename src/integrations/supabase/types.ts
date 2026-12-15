@@ -1853,6 +1853,43 @@ export type Database = {
         }
         Relationships: []
       }
+      google_oauth_credentials: {
+        Row: {
+          access_token: string | null
+          access_token_expires_at: string | null
+          account_email: string | null
+          created_at: string
+          id: string
+          oauth_state: string | null
+          oauth_state_expires_at: string | null
+          refresh_token: string | null
+          updated_at: string
+        }
+        ComputedFields: never
+        Insert: {
+          access_token?: string | null
+          access_token_expires_at?: string | null
+          account_email?: string | null
+          created_at?: string
+          id: string
+          oauth_state?: string | null
+          oauth_state_expires_at?: string | null
+          refresh_token?: string | null
+          updated_at?: string
+        }
+        Update: {
+          access_token?: string | null
+          access_token_expires_at?: string | null
+          account_email?: string | null
+          created_at?: string
+          id?: string
+          oauth_state?: string | null
+          oauth_state_expires_at?: string | null
+          refresh_token?: string | null
+          updated_at?: string
+        }
+        Relationships: []
+      }
       job_approval_logs: {
         Row: {
           action: string

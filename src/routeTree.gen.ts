@@ -60,6 +60,7 @@ import { Route as AuthenticatedConstrutorRelatoriosReportIdIndexRouteImport } fr
 import { Route as AuthenticatedConstrutorRelatoriosReportIdApresentarRouteImport } from './routes/_authenticated/construtor-relatorios.$reportId.apresentar'
 import { Route as AuthenticatedConstrutorRelatoriosReportIdPdfRouteImport } from './routes/_authenticated/construtor-relatorios.$reportId.pdf'
 import { Route as AuthenticatedOnboardingOnboardingIdApresentarRouteImport } from './routes/_authenticated/onboarding.$onboardingId.apresentar'
+import { Route as ApiIntegrationsGoogleCalendarCallbackRouteImport } from './routes/api/integrations/google-calendar/callback'
 import { Route as ApiPublicApproveTokenRouteImport } from './routes/api/public/approve.$token'
 import { Route as ApiPublicDmeBatchTokenRouteImport } from './routes/api/public/dme-batch.$token'
 import { Route as ApiPublicDmeTokenRouteImport } from './routes/api/public/dme.$token'
@@ -357,6 +358,12 @@ const AuthenticatedOnboardingOnboardingIdApresentarRoute =
     path: '/onboarding/$onboardingId/apresentar',
     getParentRoute: () => AuthenticatedRouteRoute,
   } as any)
+const ApiIntegrationsGoogleCalendarCallbackRoute =
+  ApiIntegrationsGoogleCalendarCallbackRouteImport.update({
+    id: '/api/integrations/google-calendar/callback',
+    path: '/api/integrations/google-calendar/callback',
+    getParentRoute: () => rootRouteImport,
+  } as any)
 const ApiPublicApproveTokenRoute = ApiPublicApproveTokenRouteImport.update({
   id: '/api/public/approve/$token',
   path: '/api/public/approve/$token',
@@ -517,6 +524,7 @@ export interface FileRoutesByFullPath {
   '/construtor-relatorios/$reportId/apresentar': typeof AuthenticatedConstrutorRelatoriosReportIdApresentarRoute
   '/construtor-relatorios/$reportId/pdf': typeof AuthenticatedConstrutorRelatoriosReportIdPdfRoute
   '/onboarding/$onboardingId/apresentar': typeof AuthenticatedOnboardingOnboardingIdApresentarRoute
+  '/api/integrations/google-calendar/callback': typeof ApiIntegrationsGoogleCalendarCallbackRoute
   '/api/public/approve/$token': typeof ApiPublicApproveTokenRoute
   '/api/public/dme-batch/$token': typeof ApiPublicDmeBatchTokenRoute
   '/api/public/dme/$token': typeof ApiPublicDmeTokenRoute
@@ -589,6 +597,7 @@ export interface FileRoutesByTo {
   '/construtor-relatorios/$reportId/apresentar': typeof AuthenticatedConstrutorRelatoriosReportIdApresentarRoute
   '/construtor-relatorios/$reportId/pdf': typeof AuthenticatedConstrutorRelatoriosReportIdPdfRoute
   '/onboarding/$onboardingId/apresentar': typeof AuthenticatedOnboardingOnboardingIdApresentarRoute
+  '/api/integrations/google-calendar/callback': typeof ApiIntegrationsGoogleCalendarCallbackRoute
   '/api/public/approve/$token': typeof ApiPublicApproveTokenRoute
   '/api/public/dme-batch/$token': typeof ApiPublicDmeBatchTokenRoute
   '/api/public/dme/$token': typeof ApiPublicDmeTokenRoute
@@ -663,6 +672,7 @@ export interface FileRoutesById {
   '/_authenticated/construtor-relatorios/$reportId/apresentar': typeof AuthenticatedConstrutorRelatoriosReportIdApresentarRoute
   '/_authenticated/construtor-relatorios/$reportId/pdf': typeof AuthenticatedConstrutorRelatoriosReportIdPdfRoute
   '/_authenticated/onboarding/$onboardingId/apresentar': typeof AuthenticatedOnboardingOnboardingIdApresentarRoute
+  '/api/integrations/google-calendar/callback': typeof ApiIntegrationsGoogleCalendarCallbackRoute
   '/api/public/approve/$token': typeof ApiPublicApproveTokenRoute
   '/api/public/dme-batch/$token': typeof ApiPublicDmeBatchTokenRoute
   '/api/public/dme/$token': typeof ApiPublicDmeTokenRoute
@@ -737,6 +747,7 @@ export interface FileRouteTypes {
     | '/construtor-relatorios/$reportId/apresentar'
     | '/construtor-relatorios/$reportId/pdf'
     | '/onboarding/$onboardingId/apresentar'
+    | '/api/integrations/google-calendar/callback'
     | '/api/public/approve/$token'
     | '/api/public/dme-batch/$token'
     | '/api/public/dme/$token'
@@ -809,6 +820,7 @@ export interface FileRouteTypes {
     | '/construtor-relatorios/$reportId/apresentar'
     | '/construtor-relatorios/$reportId/pdf'
     | '/onboarding/$onboardingId/apresentar'
+    | '/api/integrations/google-calendar/callback'
     | '/api/public/approve/$token'
     | '/api/public/dme-batch/$token'
     | '/api/public/dme/$token'
@@ -882,6 +894,7 @@ export interface FileRouteTypes {
     | '/_authenticated/construtor-relatorios/$reportId/apresentar'
     | '/_authenticated/construtor-relatorios/$reportId/pdf'
     | '/_authenticated/onboarding/$onboardingId/apresentar'
+    | '/api/integrations/google-calendar/callback'
     | '/api/public/approve/$token'
     | '/api/public/dme-batch/$token'
     | '/api/public/dme/$token'
@@ -922,6 +935,7 @@ export interface RootRouteChildren {
   ApiJobShareJobIdRoute: typeof ApiJobShareJobIdRoute
   ApiPublicFaviconRoute: typeof ApiPublicFaviconRoute
   ApiPublicManifestRoute: typeof ApiPublicManifestRoute
+  ApiIntegrationsGoogleCalendarCallbackRoute: typeof ApiIntegrationsGoogleCalendarCallbackRoute
   ApiPublicApproveTokenRoute: typeof ApiPublicApproveTokenRoute
   ApiPublicDmeBatchTokenRoute: typeof ApiPublicDmeBatchTokenRoute
   ApiPublicDmeTokenRoute: typeof ApiPublicDmeTokenRoute
@@ -1302,6 +1316,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AuthenticatedOnboardingOnboardingIdApresentarRouteImport
       parentRoute: typeof AuthenticatedRouteRoute
     }
+    '/api/integrations/google-calendar/callback': {
+      id: '/api/integrations/google-calendar/callback'
+      path: '/api/integrations/google-calendar/callback'
+      fullPath: '/api/integrations/google-calendar/callback'
+      preLoaderRoute: typeof ApiIntegrationsGoogleCalendarCallbackRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/api/public/approve/$token': {
       id: '/api/public/approve/$token'
       path: '/api/public/approve/$token'
@@ -1563,6 +1584,8 @@ const rootRouteChildren: RootRouteChildren = {
   ApiJobShareJobIdRoute: ApiJobShareJobIdRoute,
   ApiPublicFaviconRoute: ApiPublicFaviconRoute,
   ApiPublicManifestRoute: ApiPublicManifestRoute,
+  ApiIntegrationsGoogleCalendarCallbackRoute:
+    ApiIntegrationsGoogleCalendarCallbackRoute,
   ApiPublicApproveTokenRoute: ApiPublicApproveTokenRoute,
   ApiPublicDmeBatchTokenRoute: ApiPublicDmeBatchTokenRoute,
   ApiPublicDmeTokenRoute: ApiPublicDmeTokenRoute,

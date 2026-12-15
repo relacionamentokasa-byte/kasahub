@@ -19,11 +19,25 @@ import {
 } from "lucide-react";
 import { toast } from "sonner";
 import { supabase } from "@/integrations/supabase/client";
+import { useServerFn } from "@tanstack/react-start";
+import { startGoogleCalendarOAuth, getGoogleCalendarOAuthStatus } from "@/lib/google-oauth.functions";
 
 export function GoogleCalendarIntegration() {
   const queryClient = useQueryClient();
   const [isConnecting, setIsConnecting] = useState(false);
   const [isSyncing, setIsSyncing] = useState(false);
+  const startOAuth = useServerFn(startGoogleCalendarOAuth);
+  const getOAuthStatus = useServerFn(getGoogleCalendarOAuthStatus);
+  const { data: oauthStatus } = useQuery({
+    queryKey: ["google-calendar-oauth-status"],
+    queryFn: () => getOAuthStatus(),
+    staleTime: 60_000,
+  });
+  const authorizeMutation = useMutation({
+    mutationFn: () => startOAuth(),
+    onSuccess: ({ url }) => { window.location.href = url; },
+    onError: () => toast.error("Não foi possível abrir a autorização do Google."),
+  });
   const { data: connection, isLoading } = useQuery({
     queryKey: ["google-calendar-connection"],
     queryFn: fetchGoogleCalendarConnection,
@@ -120,6 +134,22 @@ export function GoogleCalendarIntegration() {
             <p className="text-sm text-foreground/60">
               Sincronize compromissos, jobs e prazos com a agenda central da empresa.
               <span className="mt-1 block text-xs font-medium text-primary">relacionamentokasa@gmail.com</span>
+              <span className="mt-1 block text-xs text-foreground/60">
+                {oauthStatus?.connected
+                  ? `Conexão própria da Kasa ativa${oauthStatus.email ? ` (${oauthStatus.email})` : ""}`
+                  : "Usando a conexão padrão do Google"}
+              </span>
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                className="mt-2"
+                disabled={authorizeMutation.isPending}
+                onClick={() => authorizeMutation.mutate()}
+              >
+                {authorizeMutation.isPending && <Loader2 className="mr-2 size-4 animate-spin" />}
+                {oauthStatus?.connected ? "Reautorizar com a conta da Kasa" : "Autorizar com a conta da Kasa"}
+              </Button>
             </p>
           </div>
         </div>

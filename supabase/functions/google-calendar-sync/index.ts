@@ -34,23 +34,49 @@ serve(async (req) => {
     console.log("Request body:", JSON.stringify(body));
     const { action, eventData, googleEventId } = body
 
-    const googleApiKey = Deno.env.get('GOOGLE_CALENDAR_API_KEY');
-    const lovableApiKey = Deno.env.get('LOVABLE_API_KEY');
-    if (!googleApiKey || !lovableApiKey) {
-      throw new Error("Conexão Google Calendar não configurada (faltando GOOGLE_CALENDAR_API_KEY ou LOVABLE_API_KEY).");
+    // Prefer the Kasa's own Google OAuth authorization; fall back to the connector.
+    let gBase = "https://connector-gateway.lovable.dev/google_calendar/calendar/v3";
+    let gatewayHeaders: Record<string, string>;
+    const { data: cred } = await supabase.from('google_oauth_credentials').select('*').eq('id', 'central').maybeSingle();
+    if (cred?.refresh_token) {
+      let token: string | null = cred.access_token;
+      if (!token || !cred.access_token_expires_at || new Date(cred.access_token_expires_at).getTime() < Date.now() + 60000) {
+        const r = await fetch("https://oauth2.googleapis.com/token", {
+          method: "POST",
+          headers: { "Content-Type": "application/x-www-form-urlencoded" },
+          body: new URLSearchParams({
+            client_id: Deno.env.get('GOOGLE_OAUTH_CLIENT_ID') ?? '',
+            client_secret: Deno.env.get('GOOGLE_OAUTH_CLIENT_SECRET') ?? '',
+            refresh_token: cred.refresh_token,
+            grant_type: "refresh_token",
+          }),
+        });
+        const t = await r.json().catch(() => ({}));
+        if (!r.ok || !t.access_token) throw new Error("A autorização do Google expirou. Reconecte a agenda central.");
+        token = t.access_token as string;
+        await supabase.from('google_oauth_credentials').update({
+          access_token: token,
+          access_token_expires_at: new Date(Date.now() + (t.expires_in ?? 3600) * 1000).toISOString(),
+          updated_at: new Date().toISOString(),
+        }).eq('id', 'central');
+      }
+      gBase = "https://www.googleapis.com/calendar/v3";
+      gatewayHeaders = { "Authorization": `Bearer ${token}` };
+    } else {
+      const googleApiKey = Deno.env.get('GOOGLE_CALENDAR_API_KEY');
+      const lovableApiKey = Deno.env.get('LOVABLE_API_KEY');
+      if (!googleApiKey || !lovableApiKey) {
+        throw new Error("Conexão Google Calendar não configurada.");
+      }
+      gatewayHeaders = { "Authorization": `Bearer ${lovableApiKey}`, "X-Connection-Api-Key": googleApiKey };
     }
-
-    const gatewayHeaders = {
-      "Authorization": `Bearer ${lovableApiKey}`,
-      "X-Connection-Api-Key": googleApiKey,
-    };
 
     let resultCount = 0;
 
     // 1. PULL: Google -> KASA
     if (action === "sync-all" || action === "pull") {
       console.log("Action: Pulling from Google...");
-      const response = await fetch("https://connector-gateway.lovable.dev/google_calendar/calendar/v3/calendars/primary/events", {
+      const response = await fetch(`${gBase}/calendars/primary/events`, {
         headers: gatewayHeaders,
       });
 
@@ -137,8 +163,8 @@ serve(async (req) => {
 
       const method = eventData.google_event_id ? "PUT" : "POST";
       const url = eventData.google_event_id 
-        ? `https://connector-gateway.lovable.dev/google_calendar/calendar/v3/calendars/primary/events/${eventData.google_event_id}`
-        : `https://connector-gateway.lovable.dev/google_calendar/calendar/v3/calendars/primary/events`;
+        ? `${gBase}/calendars/primary/events/${eventData.google_event_id}`
+        : `${gBase}/calendars/primary/events`;
 
       const response = await fetch(url, {
         method,
@@ -165,7 +191,7 @@ serve(async (req) => {
     // 3. DELETE: KASA -> Google
     if (action === "delete-event" && googleEventId) {
       console.log(`Action: Deleting event from Google: ${googleEventId}`);
-      const response = await fetch(`https://connector-gateway.lovable.dev/google_calendar/calendar/v3/calendars/primary/events/${googleEventId}`, {
+      const response = await fetch(`${gBase}/calendars/primary/events/${googleEventId}`, {
         method: "DELETE",
         headers: gatewayHeaders,
       });

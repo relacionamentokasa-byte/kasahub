@@ -2,18 +2,28 @@ import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 
-const GW = "https://connector-gateway.lovable.dev/google_calendar/calendar/v3";
+const GATEWAY = "https://connector-gateway.lovable.dev/google_calendar/calendar/v3";
+const DIRECT = "https://www.googleapis.com/calendar/v3";
 
-function authHeaders() {
+/** Prefers the Kasa's own Google OAuth authorization; falls back to the connector. */
+async function googleTarget(): Promise<{ base: string; headers: Record<string, string> }> {
+  const { getCentralGoogleAccessToken } = await import("./google-oauth.server");
+  const token = await getCentralGoogleAccessToken();
+  if (token) {
+    return { base: DIRECT, headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" } };
+  }
   const LOVABLE_API_KEY = process.env.LOVABLE_API_KEY;
   const GOOGLE_CALENDAR_API_KEY = process.env.GOOGLE_CALENDAR_API_KEY;
   if (!LOVABLE_API_KEY || !GOOGLE_CALENDAR_API_KEY) {
     throw new Error("Integração Google Agenda não configurada");
   }
   return {
-    Authorization: `Bearer ${LOVABLE_API_KEY}`,
-    "X-Connection-Api-Key": GOOGLE_CALENDAR_API_KEY,
-    "Content-Type": "application/json",
+    base: GATEWAY,
+    headers: {
+      Authorization: `Bearer ${LOVABLE_API_KEY}`,
+      "X-Connection-Api-Key": GOOGLE_CALENDAR_API_KEY,
+      "Content-Type": "application/json",
+    },
   };
 }
 
@@ -41,13 +51,14 @@ export const listGoogleEvents = createServerFn({ method: "GET" })
       .parse(i ?? {}),
   )
   .handler(async ({ data }) => {
+    const { base: GW, headers: gHeaders } = await googleTarget();
     const url = new URL(`${GW}/calendars/${encodeURIComponent(data.calendarId)}/events`);
     url.searchParams.set("singleEvents", "true");
     url.searchParams.set("orderBy", "startTime");
     url.searchParams.set("maxResults", String(data.maxResults));
     if (data.timeMin) url.searchParams.set("timeMin", data.timeMin);
     if (data.timeMax) url.searchParams.set("timeMax", data.timeMax);
-    const res = await fetch(url, { headers: authHeaders() });
+    const res = await fetch(url, { headers: gHeaders });
     const body = await res.json().catch(() => ({}));
     if (!res.ok) {
       throw new Error(
@@ -71,11 +82,12 @@ export const createGoogleEvent = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .inputValidator((i) => CreateInput.parse(i))
   .handler(async ({ data }) => {
+    const { base: GW, headers: gHeaders } = await googleTarget();
     const res = await fetch(
       `${GW}/calendars/${encodeURIComponent(data.calendarId)}/events`,
       {
         method: "POST",
-        headers: authHeaders(),
+        headers: gHeaders,
         body: JSON.stringify({
           summary: data.summary,
           description: data.description,
