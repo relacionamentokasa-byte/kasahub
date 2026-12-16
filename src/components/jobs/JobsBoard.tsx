@@ -84,6 +84,7 @@ import {
 } from "@/lib/job-metadata";
 
 export const JOBS_QUERY_KEY = (filters: any) => ["jobs", filters];
+const EMPTY_ARRAY: any[] = [];
 
 function parseJobDueDate(dueDate: string) {
   return new Date(`${dueDate.slice(0, 10)}T12:00:00`);
@@ -185,18 +186,23 @@ export function JobsBoard({
   );
   const queryKey = useMemo(() => JOBS_QUERY_KEY(filters), [filters]);
 
-  const { data: stages = [] } = useQuery({ queryKey: ["job-stages"], queryFn: fetchJobStages });
+  const { data: stagesData } = useQuery({ queryKey: ["job-stages"], queryFn: fetchJobStages });
   const {
-    data: jobs = [],
+    data: jobsData,
     isError: jobsQueryError,
     error: jobsError,
   } = useQuery({ queryKey, queryFn: () => fetchJobs(filters) });
-  const { data: profiles = [] } = useQuery({ queryKey: ["profiles"], queryFn: fetchProfiles });
-  const { data: freelancers = [] } = useQuery<Partner[]>({
+  const { data: profilesData } = useQuery({ queryKey: ["profiles"], queryFn: fetchProfiles });
+  const { data: freelancersData } = useQuery<Partner[]>({
     queryKey: ["partners", "freelancer"],
     queryFn: () => fetchPartners("freelancer"),
   });
-  const { data: clients = [] } = useQuery({ queryKey: ["clients-filter"], queryFn: fetchClients });
+  const { data: clientsData } = useQuery({ queryKey: ["clients-filter"], queryFn: fetchClients });
+  const stages = stagesData ?? EMPTY_ARRAY;
+  const jobs = jobsData ?? EMPTY_ARRAY;
+  const profiles = profilesData ?? EMPTY_ARRAY;
+  const freelancers = freelancersData ?? EMPTY_ARRAY;
+  const clients = clientsData ?? EMPTY_ARRAY;
 
   useEffect(() => {
     const channel = supabase

@@ -613,11 +613,14 @@ export function JobSheet({
     setSharePartnerId(jobShare?.partner_id ?? "none");
   }, [jobShare?.partner_id]);
 
-  const { data: approvalItems = [] } = useQuery({
+  const { data: approvalItemsData } = useQuery({
     queryKey: ["job-approval-items", job?.id],
     queryFn: () => listJobApprovalItems(job!.id),
     enabled: !!job,
   });
+  // Keep the empty fallback stable while the query is disabled or loading.
+  // A new [] on every render would retrigger the ordering effect indefinitely.
+  const approvalItems = useMemo(() => approvalItemsData ?? [], [approvalItemsData]);
   const [orderedApprovalItems, setOrderedApprovalItems] = useState<ApprovalItem[]>([]);
   const [draggedApprovalId, setDraggedApprovalId] = useState<string | null>(null);
 
