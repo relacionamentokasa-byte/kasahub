@@ -27,6 +27,7 @@ import { Route as AuthenticatedValesRouteImport } from './routes/_authenticated/
 import { Route as AuthenticatedRelatoriosRouteImport } from './routes/_authenticated/relatorios'
 import { Route as AuthenticatedPortalRouteImport } from './routes/_authenticated/portal'
 import { Route as AuthenticatedParceirosRouteImport } from './routes/_authenticated/parceiros'
+import { Route as AuthenticatedMockupsRouteImport } from './routes/_authenticated/mockups'
 import { Route as AuthenticatedJobsRouteImport } from './routes/_authenticated/jobs'
 import { Route as AuthenticatedIntegracoesRouteImport } from './routes/_authenticated/integracoes'
 import { Route as AuthenticatedDmesRouteImport } from './routes/_authenticated/dmes'
@@ -170,6 +171,11 @@ const AuthenticatedPortalRoute = AuthenticatedPortalRouteImport.update({
 const AuthenticatedParceirosRoute = AuthenticatedParceirosRouteImport.update({
   id: '/parceiros',
   path: '/parceiros',
+  getParentRoute: () => AuthenticatedRouteRoute,
+} as any)
+const AuthenticatedMockupsRoute = AuthenticatedMockupsRouteImport.update({
+  id: '/mockups',
+  path: '/mockups',
   getParentRoute: () => AuthenticatedRouteRoute,
 } as any)
 const AuthenticatedJobsRoute = AuthenticatedJobsRouteImport.update({
@@ -496,6 +502,7 @@ export interface FileRoutesByFullPath {
   '/dmes': typeof AuthenticatedDmesRoute
   '/integracoes': typeof AuthenticatedIntegracoesRoute
   '/jobs': typeof AuthenticatedJobsRoute
+  '/mockups': typeof AuthenticatedMockupsRoute
   '/parceiros': typeof AuthenticatedParceirosRoute
   '/portal': typeof AuthenticatedPortalRoute
   '/relatorios': typeof AuthenticatedRelatoriosRoute
@@ -569,6 +576,7 @@ export interface FileRoutesByTo {
   '/dmes': typeof AuthenticatedDmesRoute
   '/integracoes': typeof AuthenticatedIntegracoesRoute
   '/jobs': typeof AuthenticatedJobsRoute
+  '/mockups': typeof AuthenticatedMockupsRoute
   '/parceiros': typeof AuthenticatedParceirosRoute
   '/portal': typeof AuthenticatedPortalRoute
   '/relatorios': typeof AuthenticatedRelatoriosRoute
@@ -645,6 +653,7 @@ export interface FileRoutesById {
   '/_authenticated/dmes': typeof AuthenticatedDmesRoute
   '/_authenticated/integracoes': typeof AuthenticatedIntegracoesRoute
   '/_authenticated/jobs': typeof AuthenticatedJobsRoute
+  '/_authenticated/mockups': typeof AuthenticatedMockupsRoute
   '/_authenticated/parceiros': typeof AuthenticatedParceirosRoute
   '/_authenticated/portal': typeof AuthenticatedPortalRoute
   '/_authenticated/relatorios': typeof AuthenticatedRelatoriosRoute
@@ -722,6 +731,7 @@ export interface FileRouteTypes {
     | '/dmes'
     | '/integracoes'
     | '/jobs'
+    | '/mockups'
     | '/parceiros'
     | '/portal'
     | '/relatorios'
@@ -795,6 +805,7 @@ export interface FileRouteTypes {
     | '/dmes'
     | '/integracoes'
     | '/jobs'
+    | '/mockups'
     | '/parceiros'
     | '/portal'
     | '/relatorios'
@@ -870,6 +881,7 @@ export interface FileRouteTypes {
     | '/_authenticated/dmes'
     | '/_authenticated/integracoes'
     | '/_authenticated/jobs'
+    | '/_authenticated/mockups'
     | '/_authenticated/parceiros'
     | '/_authenticated/portal'
     | '/_authenticated/relatorios'
@@ -1097,6 +1109,13 @@ declare module '@tanstack/react-router' {
       path: '/parceiros'
       fullPath: '/parceiros'
       preLoaderRoute: typeof AuthenticatedParceirosRouteImport
+      parentRoute: typeof AuthenticatedRouteRoute
+    }
+    '/_authenticated/mockups': {
+      id: '/_authenticated/mockups'
+      path: '/mockups'
+      fullPath: '/mockups'
+      preLoaderRoute: typeof AuthenticatedMockupsRouteImport
       parentRoute: typeof AuthenticatedRouteRoute
     }
     '/_authenticated/jobs': {
@@ -1499,6 +1518,7 @@ interface AuthenticatedRouteRouteChildren {
   AuthenticatedDmesRoute: typeof AuthenticatedDmesRoute
   AuthenticatedIntegracoesRoute: typeof AuthenticatedIntegracoesRoute
   AuthenticatedJobsRoute: typeof AuthenticatedJobsRoute
+  AuthenticatedMockupsRoute: typeof AuthenticatedMockupsRoute
   AuthenticatedParceirosRoute: typeof AuthenticatedParceirosRoute
   AuthenticatedPortalRoute: typeof AuthenticatedPortalRoute
   AuthenticatedRelatoriosRoute: typeof AuthenticatedRelatoriosRoute
@@ -1537,6 +1557,7 @@ const AuthenticatedRouteRouteChildren: AuthenticatedRouteRouteChildren = {
   AuthenticatedDmesRoute: AuthenticatedDmesRoute,
   AuthenticatedIntegracoesRoute: AuthenticatedIntegracoesRoute,
   AuthenticatedJobsRoute: AuthenticatedJobsRoute,
+  AuthenticatedMockupsRoute: AuthenticatedMockupsRoute,
   AuthenticatedParceirosRoute: AuthenticatedParceirosRoute,
   AuthenticatedPortalRoute: AuthenticatedPortalRoute,
   AuthenticatedRelatoriosRoute: AuthenticatedRelatoriosRoute,
