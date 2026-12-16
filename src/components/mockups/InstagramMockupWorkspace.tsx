@@ -44,29 +44,47 @@ export function InstagramMockupWorkspace() {
 
   const shareOnWhatsApp = async () => {
     if (!clientId || posts.length === 0 || profileSaving || sharing) return;
+    // Open synchronously so the browser does not block the WhatsApp tab after the async save.
+    const whatsappWindow = window.open("about:blank", "_blank");
     setSharing(true); setProfileError(null);
     try {
       await saveProfile(posts);
       const { data: { session } } = await supabase.auth.getSession();
-      const response = await fetch(`/api/mockups/${clientId}`, { method: "POST", headers: { ...(session?.access_token ? { Authorization: `Bearer ${session.access_token}` } : {}) } });
-      if (!response.ok) throw new Error("Não foi possível gerar o link de aprovação.");
+      const response = await fetch(`/api/mockups/${clientId}`, {
+        method: "POST",
+        headers: session?.access_token ? { Authorization: `Bearer ${session.access_token}` } : {},
+      });
+      if (!response.ok) throw new Error("Não foi possível gerar o link de aprovação. Verifique se a tabela de mockups foi criada no Supabase.");
       const body = await response.json() as { share_url?: string };
       if (!body.share_url) throw new Error("O link de aprovação não foi gerado.");
       const text = `Olá! Segue o mockup do perfil de ${clientLabel} para aprovação:\n\n${body.share_url}`;
-      window.open(`https://wa.me/?text=${encodeURIComponent(text)}`, "_blank", "noopener,noreferrer");
-    } catch (error) { setProfileError(error instanceof Error ? error.message : "Erro ao enviar para aprovação."); }
-    finally { setSharing(false); }
+      const whatsappUrl = `https://wa.me/?text=${encodeURIComponent(text)}`;
+      if (whatsappWindow && !whatsappWindow.closed) {
+        whatsappWindow.location.href = whatsappUrl;
+      } else {
+        window.location.href = whatsappUrl;
+      }
+    } catch (error) {
+      if (whatsappWindow && !whatsappWindow.closed) whatsappWindow.close();
+      setProfileError(error instanceof Error ? error.message : "Erro ao enviar para aprovação.");
+    } finally { setSharing(false); }
   };
 
   const saveProfile = async (nextPosts: MockupPost[]) => {
     if (!clientId) return;
     setProfileSaving(true); setProfileError(null);
+    const controller = new AbortController();
+    const timeout = window.setTimeout(() => controller.abort(), 15_000);
     try {
       const { data: { session } } = await supabase.auth.getSession();
-      const response = await fetch(`/api/mockups/${clientId}`, { method: "PUT", headers: { "Content-Type": "application/json", ...(session?.access_token ? { Authorization: `Bearer ${session.access_token}` } : {}) }, body: JSON.stringify({ posts: nextPosts }) });
-      if (!response.ok) throw new Error("Não foi possível salvar o mockup.");
-    } catch (error) { setProfileError(error instanceof Error ? error.message : "Erro ao salvar."); throw error; }
-    finally { setProfileSaving(false); }
+      const response = await fetch(`/api/mockups/${clientId}`, { method: "PUT", headers: { "Content-Type": "application/json", ...(session?.access_token ? { Authorization: `Bearer ${session.access_token}` } : {}) }, body: JSON.stringify({ posts: nextPosts }), signal: controller.signal });
+      if (!response.ok) throw new Error("Não foi possível salvar o mockup. Verifique se a tabela de mockups foi criada no Supabase.");
+    } catch (error) {
+      const message = error instanceof DOMException && error.name === "AbortError"
+        ? "O salvamento demorou mais que o esperado. Tente novamente."
+        : error instanceof Error ? error.message : "Erro ao salvar.";
+      setProfileError(message); throw error;
+    } finally { window.clearTimeout(timeout); setProfileSaving(false); }
   };
 
   const replacePosts = async (next: MockupPost[]) => { setPosts(next); try { await saveProfile(next); } catch { /* erro permanece visível */ } };
@@ -354,7 +372,7 @@ export function InstagramMockupWorkspace() {
               <Textarea id="draft-caption" value={draftCaption} onChange={(event) => { setDraftCaption(event.target.value); setCaptionTouched(true); }} placeholder="Uma legenda para toda a publicação" className="min-h-32" />
               {draftArts.filter((art, index, all) => art.caption && all.findIndex((other) => other.caption === art.caption) === index).map((art) => <Button key={art.id} variant="link" className="h-auto whitespace-normal text-left text-xs" onClick={() => { setDraftCaption(art.caption); setCaptionTouched(true); }}>Usar legenda existente de {art.title}</Button>)}
               <div className="mt-3 flex flex-wrap gap-2">
-                <Button disabled={!draftValid || profileSaving} onClick={() => editingId ? void confirmEdit() : addPost()}><Plus className="mr-2 size-4" />{editingId ? "Salvar edição" : "Adicionar publicação ao perfil"}</Button>
+                <Button disabled={!draftValid} onClick={() => editingId ? void confirmEdit() : addPost()}><Plus className="mr-2 size-4" />{editingId ? "Salvar edição" : "Adicionar publicação ao perfil"}</Button>
                 <Button variant="outline" onClick={cancelDraft}>Cancelar rascunho</Button>
               </div>
             </div>}
