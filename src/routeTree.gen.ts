@@ -16,6 +16,7 @@ import { Route as AuthenticatedIndexRouteImport } from './routes/_authenticated/
 import { Route as PropostaTokenRouteImport } from './routes/proposta.$token'
 import { Route as ProposalTokenRouteImport } from './routes/proposal.$token'
 import { Route as PTokenRouteImport } from './routes/p.$token'
+import { Route as MockupCompartilhadoTokenRouteImport } from './routes/mockup-compartilhado.$token'
 import { Route as MinhaKasaSlugRouteImport } from './routes/minha-kasa.$slug'
 import { Route as LpDeltaPlusRouteImport } from './routes/lp.delta-plus'
 import { Route as JobCompartilhadoTokenRouteImport } from './routes/job-compartilhado.$token'
@@ -47,6 +48,7 @@ import { Route as AuthenticatedClientesIndexRouteImport } from './routes/_authen
 import { Route as AuthenticatedBibliotecaIndexRouteImport } from './routes/_authenticated/biblioteca.index'
 import { Route as ApiPublicManifestRouteImport } from './routes/api/public/manifest'
 import { Route as ApiPublicFaviconRouteImport } from './routes/api/public/favicon'
+import { Route as ApiMockupsClientIdRouteImport } from './routes/api/mockups.$clientId'
 import { Route as ApiJobShareJobIdRouteImport } from './routes/api/job-share.$jobId'
 import { Route as AuthenticatedRoteirosScriptIdRouteImport } from './routes/_authenticated/roteiros.$scriptId'
 import { Route as AuthenticatedPropostasProposalIdRouteImport } from './routes/_authenticated/propostas.$proposalId'
@@ -66,6 +68,7 @@ import { Route as ApiPublicProposalTokenRouteImport } from './routes/api/public/
 import { Route as ApiPublicPortalJobsSlugRouteImport } from './routes/api/public/portal-jobs.$slug'
 import { Route as ApiPublicPortalApprovalActionSlugRouteImport } from './routes/api/public/portal-approval-action.$slug'
 import { Route as ApiPublicPortalActionSlugRouteImport } from './routes/api/public/portal-action.$slug'
+import { Route as ApiPublicMockupShareTokenRouteImport } from './routes/api/public/mockup-share.$token'
 import { Route as ApiPublicLeadsInboundRouteImport } from './routes/api/public/leads/inbound'
 import { Route as ApiPublicJobShareTokenRouteImport } from './routes/api/public/job-share.$token'
 import { Route as ApiPublicHooksMorningSummaryRouteImport } from './routes/api/public/hooks/morning-summary'
@@ -118,6 +121,12 @@ const PTokenRoute = PTokenRouteImport.update({
   path: '/p/$token',
   getParentRoute: () => rootRouteImport,
 } as any)
+const MockupCompartilhadoTokenRoute =
+  MockupCompartilhadoTokenRouteImport.update({
+    id: '/mockup-compartilhado/$token',
+    path: '/mockup-compartilhado/$token',
+    getParentRoute: () => rootRouteImport,
+  } as any)
 const MinhaKasaSlugRoute = MinhaKasaSlugRouteImport.update({
   id: '/minha-kasa/$slug',
   path: '/minha-kasa/$slug',
@@ -282,6 +291,11 @@ const ApiPublicFaviconRoute = ApiPublicFaviconRouteImport.update({
   path: '/api/public/favicon',
   getParentRoute: () => rootRouteImport,
 } as any)
+const ApiMockupsClientIdRoute = ApiMockupsClientIdRouteImport.update({
+  id: '/api/mockups/$clientId',
+  path: '/api/mockups/$clientId',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const ApiJobShareJobIdRoute = ApiJobShareJobIdRouteImport.update({
   id: '/api/job-share/$jobId',
   path: '/api/job-share/$jobId',
@@ -387,6 +401,12 @@ const ApiPublicPortalActionSlugRoute =
   ApiPublicPortalActionSlugRouteImport.update({
     id: '/api/public/portal-action/$slug',
     path: '/api/public/portal-action/$slug',
+    getParentRoute: () => rootRouteImport,
+  } as any)
+const ApiPublicMockupShareTokenRoute =
+  ApiPublicMockupShareTokenRouteImport.update({
+    id: '/api/public/mockup-share/$token',
+    path: '/api/public/mockup-share/$token',
     getParentRoute: () => rootRouteImport,
   } as any)
 const ApiPublicLeadsInboundRoute = ApiPublicLeadsInboundRouteImport.update({
@@ -514,6 +534,7 @@ export interface FileRoutesByFullPath {
   '/job-compartilhado/$token': typeof JobCompartilhadoTokenRoute
   '/lp/delta-plus': typeof LpDeltaPlusRoute
   '/minha-kasa/$slug': typeof MinhaKasaSlugRoute
+  '/mockup-compartilhado/$token': typeof MockupCompartilhadoTokenRoute
   '/p/$token': typeof PTokenRoute
   '/proposal/$token': typeof ProposalTokenRoute
   '/proposta/$token': typeof PropostaTokenRoute
@@ -526,6 +547,7 @@ export interface FileRoutesByFullPath {
   '/propostas/$proposalId': typeof AuthenticatedPropostasProposalIdRoute
   '/roteiros/$scriptId': typeof AuthenticatedRoteirosScriptIdRoute
   '/api/job-share/$jobId': typeof ApiJobShareJobIdRoute
+  '/api/mockups/$clientId': typeof ApiMockupsClientIdRoute
   '/api/public/favicon': typeof ApiPublicFaviconRoute
   '/api/public/manifest': typeof ApiPublicManifestRoute
   '/biblioteca/': typeof AuthenticatedBibliotecaIndexRoute
@@ -548,6 +570,7 @@ export interface FileRoutesByFullPath {
   '/api/public/hooks/morning-summary': typeof ApiPublicHooksMorningSummaryRoute
   '/api/public/job-share/$token': typeof ApiPublicJobShareTokenRoute
   '/api/public/leads/inbound': typeof ApiPublicLeadsInboundRoute
+  '/api/public/mockup-share/$token': typeof ApiPublicMockupShareTokenRoute
   '/api/public/portal-action/$slug': typeof ApiPublicPortalActionSlugRoute
   '/api/public/portal-approval-action/$slug': typeof ApiPublicPortalApprovalActionSlugRoute
   '/api/public/portal-jobs/$slug': typeof ApiPublicPortalJobsSlugRoute
@@ -588,6 +611,7 @@ export interface FileRoutesByTo {
   '/job-compartilhado/$token': typeof JobCompartilhadoTokenRoute
   '/lp/delta-plus': typeof LpDeltaPlusRoute
   '/minha-kasa/$slug': typeof MinhaKasaSlugRoute
+  '/mockup-compartilhado/$token': typeof MockupCompartilhadoTokenRoute
   '/p/$token': typeof PTokenRoute
   '/proposal/$token': typeof ProposalTokenRoute
   '/proposta/$token': typeof PropostaTokenRoute
@@ -601,6 +625,7 @@ export interface FileRoutesByTo {
   '/propostas/$proposalId': typeof AuthenticatedPropostasProposalIdRoute
   '/roteiros/$scriptId': typeof AuthenticatedRoteirosScriptIdRoute
   '/api/job-share/$jobId': typeof ApiJobShareJobIdRoute
+  '/api/mockups/$clientId': typeof ApiMockupsClientIdRoute
   '/api/public/favicon': typeof ApiPublicFaviconRoute
   '/api/public/manifest': typeof ApiPublicManifestRoute
   '/biblioteca': typeof AuthenticatedBibliotecaIndexRoute
@@ -623,6 +648,7 @@ export interface FileRoutesByTo {
   '/api/public/hooks/morning-summary': typeof ApiPublicHooksMorningSummaryRoute
   '/api/public/job-share/$token': typeof ApiPublicJobShareTokenRoute
   '/api/public/leads/inbound': typeof ApiPublicLeadsInboundRoute
+  '/api/public/mockup-share/$token': typeof ApiPublicMockupShareTokenRoute
   '/api/public/portal-action/$slug': typeof ApiPublicPortalActionSlugRoute
   '/api/public/portal-approval-action/$slug': typeof ApiPublicPortalApprovalActionSlugRoute
   '/api/public/portal-jobs/$slug': typeof ApiPublicPortalJobsSlugRoute
@@ -665,6 +691,7 @@ export interface FileRoutesById {
   '/job-compartilhado/$token': typeof JobCompartilhadoTokenRoute
   '/lp/delta-plus': typeof LpDeltaPlusRoute
   '/minha-kasa/$slug': typeof MinhaKasaSlugRoute
+  '/mockup-compartilhado/$token': typeof MockupCompartilhadoTokenRoute
   '/p/$token': typeof PTokenRoute
   '/proposal/$token': typeof ProposalTokenRoute
   '/proposta/$token': typeof PropostaTokenRoute
@@ -678,6 +705,7 @@ export interface FileRoutesById {
   '/_authenticated/propostas/$proposalId': typeof AuthenticatedPropostasProposalIdRoute
   '/_authenticated/roteiros/$scriptId': typeof AuthenticatedRoteirosScriptIdRoute
   '/api/job-share/$jobId': typeof ApiJobShareJobIdRoute
+  '/api/mockups/$clientId': typeof ApiMockupsClientIdRoute
   '/api/public/favicon': typeof ApiPublicFaviconRoute
   '/api/public/manifest': typeof ApiPublicManifestRoute
   '/_authenticated/biblioteca/': typeof AuthenticatedBibliotecaIndexRoute
@@ -700,6 +728,7 @@ export interface FileRoutesById {
   '/api/public/hooks/morning-summary': typeof ApiPublicHooksMorningSummaryRoute
   '/api/public/job-share/$token': typeof ApiPublicJobShareTokenRoute
   '/api/public/leads/inbound': typeof ApiPublicLeadsInboundRoute
+  '/api/public/mockup-share/$token': typeof ApiPublicMockupShareTokenRoute
   '/api/public/portal-action/$slug': typeof ApiPublicPortalActionSlugRoute
   '/api/public/portal-approval-action/$slug': typeof ApiPublicPortalApprovalActionSlugRoute
   '/api/public/portal-jobs/$slug': typeof ApiPublicPortalJobsSlugRoute
@@ -743,6 +772,7 @@ export interface FileRouteTypes {
     | '/job-compartilhado/$token'
     | '/lp/delta-plus'
     | '/minha-kasa/$slug'
+    | '/mockup-compartilhado/$token'
     | '/p/$token'
     | '/proposal/$token'
     | '/proposta/$token'
@@ -755,6 +785,7 @@ export interface FileRouteTypes {
     | '/propostas/$proposalId'
     | '/roteiros/$scriptId'
     | '/api/job-share/$jobId'
+    | '/api/mockups/$clientId'
     | '/api/public/favicon'
     | '/api/public/manifest'
     | '/biblioteca/'
@@ -777,6 +808,7 @@ export interface FileRouteTypes {
     | '/api/public/hooks/morning-summary'
     | '/api/public/job-share/$token'
     | '/api/public/leads/inbound'
+    | '/api/public/mockup-share/$token'
     | '/api/public/portal-action/$slug'
     | '/api/public/portal-approval-action/$slug'
     | '/api/public/portal-jobs/$slug'
@@ -817,6 +849,7 @@ export interface FileRouteTypes {
     | '/job-compartilhado/$token'
     | '/lp/delta-plus'
     | '/minha-kasa/$slug'
+    | '/mockup-compartilhado/$token'
     | '/p/$token'
     | '/proposal/$token'
     | '/proposta/$token'
@@ -830,6 +863,7 @@ export interface FileRouteTypes {
     | '/propostas/$proposalId'
     | '/roteiros/$scriptId'
     | '/api/job-share/$jobId'
+    | '/api/mockups/$clientId'
     | '/api/public/favicon'
     | '/api/public/manifest'
     | '/biblioteca'
@@ -852,6 +886,7 @@ export interface FileRouteTypes {
     | '/api/public/hooks/morning-summary'
     | '/api/public/job-share/$token'
     | '/api/public/leads/inbound'
+    | '/api/public/mockup-share/$token'
     | '/api/public/portal-action/$slug'
     | '/api/public/portal-approval-action/$slug'
     | '/api/public/portal-jobs/$slug'
@@ -893,6 +928,7 @@ export interface FileRouteTypes {
     | '/job-compartilhado/$token'
     | '/lp/delta-plus'
     | '/minha-kasa/$slug'
+    | '/mockup-compartilhado/$token'
     | '/p/$token'
     | '/proposal/$token'
     | '/proposta/$token'
@@ -906,6 +942,7 @@ export interface FileRouteTypes {
     | '/_authenticated/propostas/$proposalId'
     | '/_authenticated/roteiros/$scriptId'
     | '/api/job-share/$jobId'
+    | '/api/mockups/$clientId'
     | '/api/public/favicon'
     | '/api/public/manifest'
     | '/_authenticated/biblioteca/'
@@ -928,6 +965,7 @@ export interface FileRouteTypes {
     | '/api/public/hooks/morning-summary'
     | '/api/public/job-share/$token'
     | '/api/public/leads/inbound'
+    | '/api/public/mockup-share/$token'
     | '/api/public/portal-action/$slug'
     | '/api/public/portal-approval-action/$slug'
     | '/api/public/portal-jobs/$slug'
@@ -954,10 +992,12 @@ export interface RootRouteChildren {
   JobCompartilhadoTokenRoute: typeof JobCompartilhadoTokenRoute
   LpDeltaPlusRoute: typeof LpDeltaPlusRoute
   MinhaKasaSlugRoute: typeof MinhaKasaSlugRoute
+  MockupCompartilhadoTokenRoute: typeof MockupCompartilhadoTokenRoute
   PTokenRoute: typeof PTokenRoute
   ProposalTokenRoute: typeof ProposalTokenRoute
   PropostaTokenRoute: typeof PropostaTokenRoute
   ApiJobShareJobIdRoute: typeof ApiJobShareJobIdRoute
+  ApiMockupsClientIdRoute: typeof ApiMockupsClientIdRoute
   ApiPublicFaviconRoute: typeof ApiPublicFaviconRoute
   ApiPublicManifestRoute: typeof ApiPublicManifestRoute
   ApiIntegrationsGoogleCalendarAuthorizeRoute: typeof ApiIntegrationsGoogleCalendarAuthorizeRoute
@@ -970,6 +1010,7 @@ export interface RootRouteChildren {
   ApiPublicHooksMorningSummaryRoute: typeof ApiPublicHooksMorningSummaryRoute
   ApiPublicJobShareTokenRoute: typeof ApiPublicJobShareTokenRoute
   ApiPublicLeadsInboundRoute: typeof ApiPublicLeadsInboundRoute
+  ApiPublicMockupShareTokenRoute: typeof ApiPublicMockupShareTokenRoute
   ApiPublicPortalActionSlugRoute: typeof ApiPublicPortalActionSlugRoute
   ApiPublicPortalApprovalActionSlugRoute: typeof ApiPublicPortalApprovalActionSlugRoute
   ApiPublicPortalJobsSlugRoute: typeof ApiPublicPortalJobsSlugRoute
@@ -1032,6 +1073,13 @@ declare module '@tanstack/react-router' {
       path: '/p/$token'
       fullPath: '/p/$token'
       preLoaderRoute: typeof PTokenRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/mockup-compartilhado/$token': {
+      id: '/mockup-compartilhado/$token'
+      path: '/mockup-compartilhado/$token'
+      fullPath: '/mockup-compartilhado/$token'
+      preLoaderRoute: typeof MockupCompartilhadoTokenRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/minha-kasa/$slug': {
@@ -1251,6 +1299,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ApiPublicFaviconRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/api/mockups/$clientId': {
+      id: '/api/mockups/$clientId'
+      path: '/api/mockups/$clientId'
+      fullPath: '/api/mockups/$clientId'
+      preLoaderRoute: typeof ApiMockupsClientIdRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/api/job-share/$jobId': {
       id: '/api/job-share/$jobId'
       path: '/api/job-share/$jobId'
@@ -1382,6 +1437,13 @@ declare module '@tanstack/react-router' {
       path: '/api/public/portal-action/$slug'
       fullPath: '/api/public/portal-action/$slug'
       preLoaderRoute: typeof ApiPublicPortalActionSlugRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/api/public/mockup-share/$token': {
+      id: '/api/public/mockup-share/$token'
+      path: '/api/public/mockup-share/$token'
+      fullPath: '/api/public/mockup-share/$token'
+      preLoaderRoute: typeof ApiPublicMockupShareTokenRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/api/public/leads/inbound': {
@@ -1620,10 +1682,12 @@ const rootRouteChildren: RootRouteChildren = {
   JobCompartilhadoTokenRoute: JobCompartilhadoTokenRoute,
   LpDeltaPlusRoute: LpDeltaPlusRoute,
   MinhaKasaSlugRoute: MinhaKasaSlugRoute,
+  MockupCompartilhadoTokenRoute: MockupCompartilhadoTokenRoute,
   PTokenRoute: PTokenRoute,
   ProposalTokenRoute: ProposalTokenRoute,
   PropostaTokenRoute: PropostaTokenRoute,
   ApiJobShareJobIdRoute: ApiJobShareJobIdRoute,
+  ApiMockupsClientIdRoute: ApiMockupsClientIdRoute,
   ApiPublicFaviconRoute: ApiPublicFaviconRoute,
   ApiPublicManifestRoute: ApiPublicManifestRoute,
   ApiIntegrationsGoogleCalendarAuthorizeRoute:
@@ -1638,6 +1702,7 @@ const rootRouteChildren: RootRouteChildren = {
   ApiPublicHooksMorningSummaryRoute: ApiPublicHooksMorningSummaryRoute,
   ApiPublicJobShareTokenRoute: ApiPublicJobShareTokenRoute,
   ApiPublicLeadsInboundRoute: ApiPublicLeadsInboundRoute,
+  ApiPublicMockupShareTokenRoute: ApiPublicMockupShareTokenRoute,
   ApiPublicPortalActionSlugRoute: ApiPublicPortalActionSlugRoute,
   ApiPublicPortalApprovalActionSlugRoute:
     ApiPublicPortalApprovalActionSlugRoute,

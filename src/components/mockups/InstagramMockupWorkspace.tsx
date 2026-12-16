@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { ImagePlus, Camera, GripVertical, Send, Plus, Check, Grid3x3, PlaySquare, Bookmark, X, MapPin, Settings, ChevronLeft, ChevronRight, Heart, MessageCircle } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -35,6 +35,71 @@ export function InstagramMockupWorkspace() {
   const [openPostId, setOpenPostId] = useState<string | null>(null);
   const [carouselIndex, setCarouselIndex] = useState(0);
   const [carouselDragStart, setCarouselDragStart] = useState<number | null>(null);
+  const [editingId, setEditingId] = useState<string | null>(null);
+  const [profileLoading, setProfileLoading] = useState(false);
+  const [profileSaving, setProfileSaving] = useState(false);
+  const [profileError, setProfileError] = useState<string | null>(null);
+  const [sharing, setSharing] = useState(false);
+  const loadVersion = useRef(0);
+
+  const shareOnWhatsApp = async () => {
+    if (!clientId || posts.length === 0 || profileSaving || sharing) return;
+    setSharing(true); setProfileError(null);
+    try {
+      await saveProfile(posts);
+      const { data: { session } } = await supabase.auth.getSession();
+      const response = await fetch(`/api/mockups/${clientId}`, { method: "POST", headers: { ...(session?.access_token ? { Authorization: `Bearer ${session.access_token}` } : {}) } });
+      if (!response.ok) throw new Error("Não foi possível gerar o link de aprovação.");
+      const body = await response.json() as { share_url?: string };
+      if (!body.share_url) throw new Error("O link de aprovação não foi gerado.");
+      const text = `Olá! Segue o mockup do perfil de ${clientLabel} para aprovação:\n\n${body.share_url}`;
+      window.open(`https://wa.me/?text=${encodeURIComponent(text)}`, "_blank", "noopener,noreferrer");
+    } catch (error) { setProfileError(error instanceof Error ? error.message : "Erro ao enviar para aprovação."); }
+    finally { setSharing(false); }
+  };
+
+  const saveProfile = async (nextPosts: MockupPost[]) => {
+    if (!clientId) return;
+    setProfileSaving(true); setProfileError(null);
+    try {
+      const { data: { session } } = await supabase.auth.getSession();
+      const response = await fetch(`/api/mockups/${clientId}`, { method: "PUT", headers: { "Content-Type": "application/json", ...(session?.access_token ? { Authorization: `Bearer ${session.access_token}` } : {}) }, body: JSON.stringify({ posts: nextPosts }) });
+      if (!response.ok) throw new Error("Não foi possível salvar o mockup.");
+    } catch (error) { setProfileError(error instanceof Error ? error.message : "Erro ao salvar."); throw error; }
+    finally { setProfileSaving(false); }
+  };
+
+  const replacePosts = async (next: MockupPost[]) => { setPosts(next); try { await saveProfile(next); } catch { /* erro permanece visível */ } };
+
+  useEffect(() => {
+    if (!clientId) return;
+    const version = ++loadVersion.current;
+    setProfileLoading(true); setProfileError(null);
+    void (async () => {
+      try {
+        const { data: { session } } = await supabase.auth.getSession();
+        const response = await fetch(`/api/mockups/${clientId}`, { headers: session?.access_token ? { Authorization: `Bearer ${session.access_token}` } : {} });
+        if (!response.ok) throw new Error("Não foi possível carregar o mockup.");
+        const body = await response.json();
+        if (version === loadVersion.current) setPosts(Array.isArray(body.profile?.posts) ? body.profile.posts : []);
+      } catch (error) { if (version === loadVersion.current) setProfileError(error instanceof Error ? error.message : "Erro ao carregar."); }
+      finally { if (version === loadVersion.current) setProfileLoading(false); }
+    })();
+  }, [clientId]);
+
+  const startEdit = (post: MockupPost) => {
+    setEditingId(post.id); setDraftType(post.format === "carousel" ? "carousel" : "single");
+    setDraftCaption(post.mockupCaption); setCaptionTouched(true);
+    const source = post as ApprovalItem;
+    setDraftArts((post.slides?.length ? post.slides : [{ id: post.id, url: post.content_url || "", kind: post.content_type === "video" ? "video" : "image" }]).map((slide) => ({ ...slide, title: post.title, caption: post.mockupCaption, source })));
+  };
+
+  const confirmEdit = async () => {
+    if (!editingId || !draftType || !draftValid) return;
+    const current = posts.find((post) => post.id === editingId); if (!current) return;
+    const next = posts.map((post) => post.id === editingId ? { ...post, format: draftType, content_url: draftArts[0].url, thumbnail_url: draftArts[0].thumbnail_url || draftArts[0].url, content_type: draftArts[0].kind, slides: draftArts.map(({ id, url, kind, mime_type, thumbnail_url }) => ({ id, url, kind, mime_type, thumbnail_url })), mockupCaption: draftCaption } : post);
+    await replacePosts(next); setEditingId(null); cancelDraft();
+  };
 
   const finishCarouselDrag = (clientX: number) => {
     if (carouselDragStart === null || openSlides.length < 2) return;
@@ -176,7 +241,7 @@ export function InstagramMockupWorkspace() {
       slides: draftArts.map(({ id, url, kind, mime_type, thumbnail_url }) => ({ id, url, kind, mime_type, thumbnail_url })),
       mockupCaption: draftCaption,
     };
-    setPosts((current) => [...current, next]);
+    void replacePosts([...posts, next]);
     setSelectedId(next.id);
     setCaption(next.mockupCaption);
     cancelDraft();
@@ -189,11 +254,11 @@ export function InstagramMockupWorkspace() {
 
   const saveCaption = () => {
     if (!selectedId) return;
-    setPosts((current) => current.map((post) => post.id === selectedId ? { ...post, mockupCaption: caption } : post));
+    void replacePosts(posts.map((post) => post.id === selectedId ? { ...post, mockupCaption: caption } : post));
   };
 
   const removePost = (id: string) => {
-    setPosts((current) => current.filter((post) => post.id !== id));
+    void replacePosts(posts.filter((post) => post.id !== id));
     if (selectedId === id) setSelectedId(null);
   };
 
@@ -206,6 +271,7 @@ export function InstagramMockupWorkspace() {
       const next = [...current];
       const [moved] = next.splice(from, 1);
       next.splice(to, 0, moved);
+      void saveProfile(next);
       return next;
     });
   };
@@ -220,7 +286,14 @@ export function InstagramMockupWorkspace() {
           <h1 className="mt-1 flex items-center gap-2 font-display text-3xl font-bold tracking-tight text-slate-900"><Camera className="size-7" /> Mockup de Instagram</h1>
           <p className="mt-1 text-sm text-slate-500">Monte o perfil do cliente com peças 1080×1350 e legendas diretamente aqui, sem enviar o Job para aprovação.</p>
         </div>
-        <p className="max-w-sm text-xs text-slate-600" role="note">Montagem local: as publicações e legendas não são salvas no servidor. Recarregar, sair desta tela ou trocar de cliente descarta a montagem.</p>
+        <div className="flex flex-wrap items-center justify-end gap-3 text-right">
+          <p className="max-w-sm text-xs text-slate-600" role="status">
+            {profileError ? profileError : profileSaving ? "Salvando montagem…" : profileLoading ? "Carregando montagem…" : "Montagem salva no servidor."}
+          </p>
+          <Button type="button" size="sm" disabled={!clientId || posts.length === 0 || profileSaving || sharing} onClick={() => void shareOnWhatsApp()} className="gap-2 bg-emerald-600 text-white hover:bg-emerald-700">
+            <MessageCircle className="size-4" /> {sharing ? "Gerando link…" : "Enviar para aprovação via WhatsApp"}
+          </Button>
+        </div>
       </header>
 
       <div className="grid gap-6 xl:grid-cols-[minmax(0,1fr)_390px]">
@@ -280,7 +353,7 @@ export function InstagramMockupWorkspace() {
               <Textarea id="draft-caption" value={draftCaption} onChange={(event) => { setDraftCaption(event.target.value); setCaptionTouched(true); }} placeholder="Uma legenda para toda a publicação" className="min-h-32" />
               {draftArts.filter((art, index, all) => art.caption && all.findIndex((other) => other.caption === art.caption) === index).map((art) => <Button key={art.id} variant="link" className="h-auto whitespace-normal text-left text-xs" onClick={() => { setDraftCaption(art.caption); setCaptionTouched(true); }}>Usar legenda existente de {art.title}</Button>)}
               <div className="mt-3 flex flex-wrap gap-2">
-                <Button disabled={!draftValid} onClick={addPost}><Plus className="mr-2 size-4" />Adicionar publicação ao perfil</Button>
+                <Button disabled={!draftValid || profileSaving} onClick={() => editingId ? void confirmEdit() : addPost()}><Plus className="mr-2 size-4" />{editingId ? "Salvar edição" : "Adicionar publicação ao perfil"}</Button>
                 <Button variant="outline" onClick={cancelDraft}>Cancelar rascunho</Button>
               </div>
             </div>}
@@ -291,6 +364,7 @@ export function InstagramMockupWorkspace() {
               <div className="mb-3 flex items-start justify-between gap-3">
                 <div>
                   <h2 className="font-semibold text-slate-900">3. Ajuste a legenda</h2>
+                  <Button type="button" variant="outline" disabled={profileSaving} onClick={() => startEdit(activePost)} className="mt-2 gap-2"><Settings className="size-3.5" /> Editar publicação</Button>
                   <p className="mt-0.5 text-xs text-slate-500">{activePost.title}</p>
                 </div>
                 <Button type="button" variant="ghost" onClick={() => removePost(activePost.id)} className="h-8 gap-1 text-xs text-slate-500 hover:text-red-600"><X className="size-3.5" /> Tirar do perfil</Button>
@@ -423,7 +497,10 @@ export function InstagramMockupWorkspace() {
               <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4" onClick={() => setOpenPostId(null)}>
                 <div className="w-full max-w-[390px] overflow-hidden rounded-2xl bg-white shadow-2xl" onClick={(event) => event.stopPropagation()}>
                   <div className="flex items-center justify-between border-b px-3 py-3">
-                    <div className="flex items-center gap-2"><div className="size-7 rounded-full bg-slate-200" /><span className="text-xs font-semibold">{handle}</span></div>
+                    <div className="flex items-center gap-2">
+                      {selectedClient?.logo_url ? <StorageImage src={selectedClient.logo_url} alt="" className="size-7 rounded-full object-cover" thumbWidth={64} /> : <div className="flex size-7 items-center justify-center rounded-full bg-slate-200 text-xs font-bold text-slate-600">{clientLabel.slice(0, 1).toUpperCase()}</div>}
+                      <span className="text-xs font-semibold">{handle}</span>
+                    </div>
                     <button type="button" onClick={() => setOpenPostId(null)} aria-label="Fechar publicação"><X className="size-5" /></button>
                   </div>
                   <div
