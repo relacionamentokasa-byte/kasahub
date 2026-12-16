@@ -1,6 +1,6 @@
 import { useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { ImagePlus, Camera, GripVertical, Send, Plus, Check, Grid3x3, PlaySquare, Bookmark, X, MapPin, Settings } from "lucide-react";
+import { ImagePlus, Camera, GripVertical, Send, Plus, Check, Grid3x3, PlaySquare, Bookmark, X, MapPin, Settings, ChevronLeft, ChevronRight, Heart, MessageCircle, MoreHorizontal } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
@@ -26,6 +26,20 @@ export function InstagramMockupWorkspace() {
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [caption, setCaption] = useState("");
   const [dragId, setDragId] = useState<string | null>(null);
+  const [openPostId, setOpenPostId] = useState<string | null>(null);
+  const [carouselIndex, setCarouselIndex] = useState(0);
+  const [carouselDragStart, setCarouselDragStart] = useState<number | null>(null);
+
+  const finishCarouselDrag = (clientX: number) => {
+    if (carouselDragStart === null || openSlides.length < 2) return;
+    const delta = clientX - carouselDragStart;
+    if (Math.abs(delta) > 35) {
+      setCarouselIndex((index) => delta < 0 ? Math.min(openSlides.length - 1, index + 1) : Math.max(0, index - 1));
+    }
+    setCarouselDragStart(null);
+  };
+
+  const beginCarouselDrag = (clientX: number) => setCarouselDragStart(clientX);
 
   const { data: clients = [] } = useQuery({
     queryKey: ["mockups", "clients"],
@@ -98,6 +112,10 @@ export function InstagramMockupWorkspace() {
   const clientLabel = selectedClient?.company || selectedClient?.name || "Nome do cliente";
   const handle = toHandle(selectedClient?.company || selectedClient?.name);
   const activePost = posts.find((post) => post.id === selectedId);
+  const openPost = posts.find((post) => post.id === openPostId);
+  const openSlides = openPost?.format === "carousel" && openPost.slides?.length
+    ? openPost.slides
+    : openPost ? [{ id: openPost.id, url: openPost.content_url || openPost.thumbnail_url || "", kind: openPost.content_type === "video" ? "video" : "image" as const }] : [];
   const unusedItems = available.filter((item) => !posts.some((post) => post.id === item.id));
 
   const addPost = (item: ApprovalItem) => {
@@ -290,7 +308,7 @@ export function InstagramMockupWorkspace() {
                         onDragEnd={() => setDragId(null)}
                         onDragOver={(event) => event.preventDefault()}
                         onDrop={() => { if (dragId) reorderPosts(dragId, post.id); setDragId(null); }}
-                        onClick={() => selectPost(post)}
+                        onClick={() => { selectPost(post); setOpenPostId(post.id); setCarouselIndex(0); }}
                         className={`group relative aspect-[4/5] cursor-grab overflow-hidden bg-slate-100 active:cursor-grabbing ${isActive ? "outline outline-2 -outline-offset-2 outline-slate-900" : ""} ${isDragging ? "opacity-40" : ""}`}
                       >
                         <StorageImage src={post.content_url || post.thumbnail_url || ""} alt="" className="size-full object-cover" thumbWidth={420} />
@@ -315,6 +333,45 @@ export function InstagramMockupWorkspace() {
                 </div>
               )}
             </div>
+
+            {openPost && (
+              <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4" onClick={() => setOpenPostId(null)}>
+                <div className="w-full max-w-[390px] overflow-hidden rounded-2xl bg-white shadow-2xl" onClick={(event) => event.stopPropagation()}>
+                  <div className="flex items-center justify-between border-b px-3 py-3">
+                    <div className="flex items-center gap-2"><div className="size-7 rounded-full bg-slate-200" /><span className="text-xs font-semibold">{handle}</span></div>
+                    <button type="button" onClick={() => setOpenPostId(null)} aria-label="Fechar publicação"><X className="size-5" /></button>
+                  </div>
+                  <div
+                    className="relative aspect-[4/5] select-none bg-slate-100"
+                    onPointerDown={(event) => beginCarouselDrag(event.clientX)}
+                    onPointerUp={(event) => finishCarouselDrag(event.clientX)}
+                    onPointerLeave={(event) => finishCarouselDrag(event.clientX)}
+                  >
+                    <StorageImage src={openSlides[carouselIndex]?.url || ""} alt="" className="pointer-events-none size-full object-cover" />
+                    {openSlides.length > 1 && (
+                      <div className="absolute inset-x-0 top-2 flex justify-center gap-1">
+                        {openSlides.map((slide, index) => (
+                          <span key={slide.id} className={`size-1.5 rounded-full ${index === carouselIndex ? "bg-white" : "bg-white/40"}`} />
+                        ))}
+                      </div>
+                    )}
+                    {openSlides.length > 1 && (
+                      <>
+                        <button type="button" onClick={() => setCarouselIndex((index) => Math.max(0, index - 1))} disabled={carouselIndex === 0} className="absolute left-2 top-1/2 grid size-7 -translate-y-1/2 place-items-center rounded-full bg-white/90 disabled:opacity-30"><ChevronLeft className="size-4" /></button>
+                        <button type="button" onClick={() => setCarouselIndex((index) => Math.min(openSlides.length - 1, index + 1))} disabled={carouselIndex === openSlides.length - 1} className="absolute right-2 top-1/2 grid size-7 -translate-y-1/2 place-items-center rounded-full bg-white/90 disabled:opacity-30"><ChevronRight className="size-4" /></button>
+                        <span className="absolute right-2 top-2 rounded-full bg-black/60 px-2 py-1 text-[10px] text-white">{carouselIndex + 1}/{openSlides.length}</span>
+                      </>
+                    )}
+                  </div>
+                  <div className="p-3">
+                    <div className="mb-2 flex gap-3"><Heart className="size-5" /><MessageCircle className="size-5" /><Send className="size-5" /><Bookmark className="ml-auto size-5" /></div>
+                    <p className="text-xs font-semibold">{handle}</p>
+                    <p className="mt-1 max-h-28 overflow-y-auto whitespace-pre-wrap text-xs leading-relaxed text-slate-700">{openPost.mockupCaption || "Adicione uma legenda para esta publicação."}</p>
+                    {openPost.format === "carousel" && <p className="mt-2 text-[10px] text-slate-400">Carrossel · arraste ou use as setas para ver todas as peças</p>}
+                  </div>
+                </div>
+              </div>
+            )}
 
             {/* Barra inferior */}
             <div className="flex items-center justify-around border-t border-slate-200 px-4 py-2.5 text-[10px] text-slate-400">
