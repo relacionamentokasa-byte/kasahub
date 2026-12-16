@@ -398,7 +398,7 @@ export function JobSheet({
           .from("editorial_posts")
           .select("*")
           .eq("id", (job as any).editorial_post_id)
-          .single();
+          .maybeSingle();
         if (data) return data;
       }
       const { data } = await supabase
@@ -1646,48 +1646,84 @@ export function JobSheet({
                     )}
 
                     {/* Enviados ao cliente */}
-                    {approvalItems.length > 0 && (
-                      <div className="pt-2 border-t border-border/60 space-y-2">
-                        <span className="text-[10px] font-mono-kasa uppercase tracking-wider text-muted-foreground block">
-                          Enviados para Aprovação ({approvalItems.length})
-                        </span>
-                        <div className="space-y-1.5">
-                          <p className="text-[10px] text-muted-foreground">Arraste as peças para definir a ordem no feed do cliente.</p>
-                          {orderedApprovalItems.map((it: ApprovalItem) => (
-                            <div
-                              key={it.id}
-                              draggable
-                              onDragStart={(event) => handleApprovalDragStart(event, it.id)}
-                              onDragOver={(event) => {
-                                event.preventDefault();
-                                event.dataTransfer.dropEffect = "move";
-                              }}
-                              onDrop={(event) => handleApprovalDrop(event, it.id)}
-                              onDragEnd={() => setDraggedApprovalId(null)}
-                              className={`flex cursor-grab items-center gap-2 rounded-md border border-border/60 bg-muted/30 p-2 text-xs active:cursor-grabbing ${draggedApprovalId === it.id ? "opacity-50" : ""}`}
-                            >
-                              <GripVertical className="size-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />
-                              <span className="min-w-0 flex-1 truncate font-medium">{it.title}</span>
-                              <div className="flex shrink-0 items-center gap-0.5">
-                                <button type="button" aria-label="Mover peça para cima" disabled={orderedApprovalItems[0]?.id === it.id} onClick={() => moveApprovalItem(it.id, -1)} className="rounded p-1 text-muted-foreground hover:bg-muted disabled:opacity-30">
-                                  <ArrowUp className="size-3" />
-                                </button>
-                                <button type="button" aria-label="Mover peça para baixo" disabled={orderedApprovalItems.at(-1)?.id === it.id} onClick={() => moveApprovalItem(it.id, 1)} className="rounded p-1 text-muted-foreground hover:bg-muted disabled:opacity-30">
-                                  <ArrowDown className="size-3" />
-                                </button>
+                    {approvalItems.length > 0 && (() => {
+                      const activeApprovalItems = orderedApprovalItems.filter((item) => item.status !== "archived");
+                      const archivedApprovalItems = orderedApprovalItems.filter((item) => item.status === "archived");
+
+                      return (
+                        <div className="pt-2 border-t border-border/60 space-y-2">
+                          <span className="text-[10px] font-mono-kasa uppercase tracking-wider text-muted-foreground block">
+                            Enviados para Aprovação ({activeApprovalItems.length})
+                          </span>
+                          <div className="space-y-1.5">
+                            <p className="text-[10px] text-muted-foreground">Arraste as peças para definir a ordem no feed do cliente.</p>
+                            {activeApprovalItems.map((it: ApprovalItem) => (
+                              <div
+                                key={it.id}
+                                draggable
+                                onDragStart={(event) => handleApprovalDragStart(event, it.id)}
+                                onDragOver={(event) => {
+                                  event.preventDefault();
+                                  event.dataTransfer.dropEffect = "move";
+                                }}
+                                onDrop={(event) => handleApprovalDrop(event, it.id)}
+                                onDragEnd={() => setDraggedApprovalId(null)}
+                                className={`flex cursor-grab items-center gap-2 rounded-md border border-border/60 bg-muted/30 p-2 text-xs active:cursor-grabbing ${draggedApprovalId === it.id ? "opacity-50" : ""}`}
+                              >
+                                <GripVertical className="size-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />
+                                <span className="min-w-0 flex-1 truncate font-medium">{it.title}</span>
+                                <div className="flex shrink-0 items-center gap-0.5">
+                                  <button type="button" aria-label="Mover peça para cima" disabled={activeApprovalItems[0]?.id === it.id} onClick={() => moveApprovalItem(it.id, -1)} className="rounded p-1 text-muted-foreground hover:bg-muted disabled:opacity-30">
+                                    <ArrowUp className="size-3" />
+                                  </button>
+                                  <button type="button" aria-label="Mover peça para baixo" disabled={activeApprovalItems.at(-1)?.id === it.id} onClick={() => moveApprovalItem(it.id, 1)} className="rounded p-1 text-muted-foreground hover:bg-muted disabled:opacity-30">
+                                    <ArrowDown className="size-3" />
+                                  </button>
+                                  {it.status === "approved" && (
+                                    <button
+                                      type="button"
+                                      aria-label={`Arquivar ${it.title}`}
+                                      title="Arquivar peça aprovada"
+                                      onClick={() => {
+                                        if (window.confirm("Arquivar esta peça aprovada? Ela deixará de aparecer no portal, mas poderá ser restaurada depois.")) {
+                                          archiveApprovalMut.mutate(it.id);
+                                        }
+                                      }}
+                                      className="rounded p-1 text-muted-foreground hover:bg-muted hover:text-foreground"
+                                    >
+                                      <Archive className="size-3" />
+                                    </button>
+                                  )}
+                                </div>
+                                <span className="shrink-0 text-[10px] font-mono-kasa uppercase tracking-wider text-muted-foreground">
+                                  {it.status === "approved" ? "✓ Aprovado" : it.status === "rejected" ? "Ajustes" : "Aguardando"}
+                                </span>
                               </div>
-                              <span className="shrink-0 text-[10px] font-mono-kasa uppercase tracking-wider text-muted-foreground">
-                                {it.status === "approved"
-                                  ? "✓ Aprovado"
-                                  : it.status === "rejected"
-                                    ? "Ajustes"
-                                    : "Aguardando"}
+                            ))}
+                          </div>
+                          {archivedApprovalItems.length > 0 && (
+                            <div className="space-y-1.5 border-t border-border/50 pt-2">
+                              <span className="text-[10px] font-mono-kasa uppercase tracking-wider text-muted-foreground">
+                                Arquivadas ({archivedApprovalItems.length})
                               </span>
+                              {archivedApprovalItems.map((it) => (
+                                <div key={it.id} className="flex items-center gap-2 rounded-md border border-dashed border-border/60 p-2 text-xs text-muted-foreground">
+                                  <Archive className="size-3.5 shrink-0" />
+                                  <span className="min-w-0 flex-1 truncate">{it.title}</span>
+                                  <button
+                                    type="button"
+                                    onClick={() => unarchiveApprovalMut.mutate(it.id)}
+                                    className="rounded px-2 py-1 text-[10px] font-medium hover:bg-muted hover:text-foreground"
+                                  >
+                                    Restaurar
+                                  </button>
+                                </div>
+                              ))}
                             </div>
-                          ))}
+                          )}
                         </div>
-                      </div>
-                    )}
+                      );
+                    })()}
                   </div>
 
                   {/* Seção de Comentários Internos & Menções (@) */}
