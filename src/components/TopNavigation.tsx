@@ -11,6 +11,7 @@ import {
   Sparkles,
   Handshake,
   CalendarRange,
+  Camera,
   Wallet,
   TrendingUp,
   Settings,
@@ -87,6 +88,7 @@ export const NAV_SECTIONS: NavSection[] = [
     rootUrl: "/jobs",
     items: [
       { title: "Jobs", url: "/jobs", icon: CheckSquare, module: "jobs" },
+      { title: "Mockups", url: "/mockups", icon: Camera, module: "jobs" },
       { title: "Projetos", url: "/projetos", icon: FolderKanban, module: "projetos" },
       { title: "Clientes", url: "/clientes", icon: Users, module: "clientes" },
       { title: "Demandas Extras", url: "/dmes", icon: Sparkles, module: "jobs" },
