@@ -1,12 +1,14 @@
 import { useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { ImagePlus, Camera, GripVertical, Send, Plus, Check, Grid3x3, PlaySquare, Bookmark, X, MapPin, Settings, ChevronLeft, ChevronRight, Heart, MessageCircle, MoreHorizontal } from "lucide-react";
+import { ImagePlus, Camera, GripVertical, Send, Plus, Check, Grid3x3, PlaySquare, Bookmark, X, MapPin, Settings, ChevronLeft, ChevronRight, Heart, MessageCircle } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { supabase } from "@/integrations/supabase/client";
-import { listApprovalItems, type ApprovalItem } from "@/lib/approval-items-api";
+import { listApprovalItems, type ApprovalItem, type ApprovalSlide } from "@/lib/approval-items-api";
 import { StorageImage } from "@/components/ui/storage-image";
+
+type DraftArt = ApprovalSlide & { title: string; caption: string; source: ApprovalItem };
 
 type MockupPost = ApprovalItem & { mockupCaption: string };
 
@@ -24,6 +26,10 @@ export function InstagramMockupWorkspace() {
   const [clientId, setClientId] = useState("");
   const [posts, setPosts] = useState<MockupPost[]>([]);
   const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [draftType, setDraftType] = useState<"single" | "carousel" | null>(null);
+  const [draftArts, setDraftArts] = useState<DraftArt[]>([]);
+  const [draftCaption, setDraftCaption] = useState("");
+  const [captionTouched, setCaptionTouched] = useState(false);
   const [caption, setCaption] = useState("");
   const [dragId, setDragId] = useState<string | null>(null);
   const [openPostId, setOpenPostId] = useState<string | null>(null);
@@ -50,7 +56,7 @@ export function InstagramMockupWorkspace() {
     },
   });
 
-  const { data: available = [], isLoading } = useQuery({
+  const { data: available = [], isLoading, isError, refetch } = useQuery({
     queryKey: ["mockups", "client-artworks", clientId],
     enabled: Boolean(clientId),
     queryFn: async () => {
@@ -94,13 +100,17 @@ export function InstagramMockupWorkspace() {
         } as ApprovalItem)),
       );
 
+      // Keep approval records intact: they carry the slide order and caption.
+      const approvalUrls = new Set(approvalResult.flatMap((item) =>
+        [item.content_url, ...item.slides.map((slide) => slide.url)].filter(Boolean),
+      ));
       const seenUrls = new Set<string>();
-      const merged = [...jobArts, ...approvalResult].filter((item) => {
-        const key = item.content_url || item.thumbnail_url || item.id;
-        if (seenUrls.has(key)) return false;
+      const merged = [...approvalResult, ...jobArts.filter((item) => {
+        const key = item.content_url || item.id;
+        if (approvalUrls.has(key) || seenUrls.has(key)) return false;
         seenUrls.add(key);
         return true;
-      });
+      })];
 
       return merged.sort(
         (a, b) => new Date(b.created_at ?? 0).getTime() - new Date(a.created_at ?? 0).getTime(),
@@ -116,13 +126,60 @@ export function InstagramMockupWorkspace() {
   const openSlides = openPost?.format === "carousel" && openPost.slides?.length
     ? openPost.slides
     : openPost ? [{ id: openPost.id, url: openPost.content_url || openPost.thumbnail_url || "", kind: openPost.content_type === "video" ? "video" : "image" as const }] : [];
-  const unusedItems = available.filter((item) => !posts.some((post) => post.id === item.id));
+  const artworks: DraftArt[] = available.flatMap((item) => {
+    const slides = item.slides?.length ? item.slides : item.content_url
+      && (item.content_type === "image" || item.content_type === "video")
+      ? [{ id: item.id, url: item.content_url, kind: item.content_type }] : [];
+    return slides.filter((slide) => slide.url).map((slide, index) => ({
+      ...slide, id: `${item.id}-${slide.id}`, title: slides.length > 1 ? `${item.title} · ${index + 1}` : item.title,
+      caption: item.caption || "", source: item,
+    }));
+  });
 
-  const addPost = (item: ApprovalItem) => {
-    const next = { ...item, mockupCaption: item.caption ?? "" };
+  const cancelDraft = () => {
+    setDraftType(null);
+    setDraftArts([]);
+    setDraftCaption("");
+    setCaptionTouched(false);
+  };
+
+  const toggleArt = (art: DraftArt) => {
+    if (!draftType) return;
+    if (draftArts.some((slide) => slide.url === art.url)) {
+      setDraftArts((current) => current.filter((slide) => slide.url !== art.url));
+      return;
+    }
+    if (draftType === "single" && draftArts.length) return;
+    setDraftArts((current) => [...current, art]);
+    if (!captionTouched && !draftCaption && art.caption) setDraftCaption(art.caption);
+  };
+
+  const moveSlide = (index: number, target: number) => {
+    setDraftArts((current) => {
+      if (target < 0 || target >= current.length) return current;
+      const next = [...current];
+      next.splice(target, 0, ...next.splice(index, 1));
+      return next;
+    });
+  };
+
+  const draftValid = Boolean(clientId && draftType &&
+    (draftType === "single" ? draftArts.length === 1 : draftArts.length >= 2));
+
+  const addPost = () => {
+    if (!draftValid || !draftType) return;
+    const cover = draftArts[0];
+    const next: MockupPost = {
+      ...cover.source, id: `mockup-${crypto.randomUUID()}`, format: draftType,
+      content_url: cover.url, thumbnail_url: cover.thumbnail_url || cover.url,
+      content_type: cover.kind === "video" ? "video" : "image",
+      slides: draftArts.map(({ id, url, kind, mime_type, thumbnail_url }) => ({ id, url, kind, mime_type, thumbnail_url })),
+      mockupCaption: draftCaption,
+    };
     setPosts((current) => [...current, next]);
-    setSelectedId(item.id);
+    setSelectedId(next.id);
     setCaption(next.mockupCaption);
+    cancelDraft();
   };
 
   const selectPost = (post: MockupPost) => {
@@ -161,48 +218,72 @@ export function InstagramMockupWorkspace() {
         <div>
           <span className="font-mono-kasa text-[10px] uppercase tracking-widest text-slate-500">Conteúdo · Aprovação</span>
           <h1 className="mt-1 flex items-center gap-2 font-display text-3xl font-bold tracking-tight text-slate-900"><Camera className="size-7" /> Mockup de Instagram</h1>
-          <p className="mt-1 text-sm text-slate-500">Monte o perfil do cliente com peças 1080×1350 e legendas antes de enviar para aprovação.</p>
+          <p className="mt-1 text-sm text-slate-500">Monte o perfil do cliente com peças 1080×1350 e legendas diretamente aqui, sem enviar o Job para aprovação.</p>
         </div>
-        <Button disabled={!clientId || posts.length === 0} className="gap-2 bg-slate-900 text-white hover:bg-slate-800"><Send className="size-4" /> Enviar para aprovação</Button>
+        <p className="max-w-sm text-xs text-slate-600" role="note">Montagem local: as publicações e legendas não são salvas no servidor. Recarregar, sair desta tela ou trocar de cliente descarta a montagem.</p>
       </header>
 
       <div className="grid gap-6 xl:grid-cols-[minmax(0,1fr)_390px]">
         <section className="space-y-4">
           <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
             <label className="mb-2 block text-xs font-semibold text-slate-700">1. Escolha o cliente</label>
-            <Select value={clientId} onValueChange={(value) => { setClientId(value); setPosts([]); setSelectedId(null); setCaption(""); }}>
-              <SelectTrigger className="h-10"><SelectValue placeholder="Selecione um cliente para começar" /></SelectTrigger>
+            <Select value={clientId} onValueChange={(value) => { setClientId(value); setPosts([]); setSelectedId(null); setCaption(""); cancelDraft(); setOpenPostId(null); setCarouselIndex(0); setCarouselDragStart(null); setDragId(null); }}>
+              <SelectTrigger aria-label="Cliente do mockup" className="h-10"><SelectValue placeholder="Selecione um cliente para começar" /></SelectTrigger>
               <SelectContent>{clients.map((client) => <SelectItem key={client.id} value={client.id}>{client.company || client.name}</SelectItem>)}</SelectContent>
             </Select>
           </div>
 
           <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
-            <div className="mb-3 flex items-center justify-between">
-              <div>
-                <h2 className="font-semibold text-slate-900">2. Escolha as peças</h2>
-                <p className="text-xs text-slate-500">Clique em uma peça para adicionar à grade do perfil.</p>
-              </div>
-              <span className="rounded-full bg-slate-100 px-2 py-1 text-xs text-slate-500">{posts.length} selecionadas</span>
-            </div>
-            {!clientId ? (
-              <div className="flex min-h-32 items-center justify-center rounded-lg border border-dashed border-slate-200 text-sm text-slate-400">Selecione um cliente para ver as peças.</div>
-            ) : isLoading ? (
-              <p className="py-10 text-center text-sm text-slate-500">Carregando peças...</p>
-            ) : unusedItems.length === 0 ? (
-              <div className="flex min-h-32 items-center justify-center rounded-lg border border-dashed border-slate-200 px-4 text-center text-sm text-slate-400">
-                {available.length === 0 ? "Nenhuma arte encontrada para este cliente." : "Todas as peças já estão na grade."}
-              </div>
-            ) : (
-              <div className="grid grid-cols-2 gap-3 sm:grid-cols-4 lg:grid-cols-5">
-                {unusedItems.map((item) => (
-                  <button key={item.id} type="button" onClick={() => addPost(item)} className="group relative aspect-[4/5] overflow-hidden rounded-lg bg-slate-100 text-left ring-offset-2 transition hover:ring-2 hover:ring-slate-900">
-                    <StorageImage src={item.thumbnail_url || item.content_url || ""} alt="" className="size-full object-cover" />
-                    <span className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/80 to-transparent p-2 pt-8 text-[10px] font-medium text-white">{item.title}</span>
-                    <span className="absolute right-2 top-2 rounded-full bg-white/90 p-1 opacity-0 transition group-hover:opacity-100"><Plus className="size-3" /></span>
-                  </button>
+            <h2 className="font-semibold text-slate-900">2. Monte uma publicação</h2>
+            <p className="mt-1 text-xs text-slate-500">Escolha o tipo antes de selecionar as artes. Nada entra no perfil até confirmar.</p>
+            <fieldset disabled={!clientId} className="my-4">
+              <legend className="mb-2 text-sm font-medium">Tipo de publicação</legend>
+              <div className="flex gap-4">
+                {([['single', 'Post único'], ['carousel', 'Carrossel']] as const).map(([value, label]) => (
+                  <label key={value} className="flex items-center gap-2 text-sm">
+                    <input type="radio" name="mockup-type" value={value} checked={draftType === value}
+                      onChange={() => { cancelDraft(); setDraftType(value); }} />{label}
+                  </label>
                 ))}
               </div>
-            )}
+            </fieldset>
+            {!clientId ? <p className="py-6 text-sm text-slate-500">Selecione um cliente para começar.</p>
+              : !draftType ? <p className="py-6 text-sm text-slate-500">Escolha post único ou carrossel para ver as artes.</p>
+              : isLoading ? <p role="status" className="py-6 text-sm">Carregando artes...</p>
+              : isError ? <div role="alert">Não foi possível carregar as artes. <Button variant="outline" onClick={() => void refetch()}>Tentar novamente</Button></div>
+              : artworks.length === 0 ? <p className="py-6 text-sm text-slate-500">Nenhuma arte encontrada. Adicione imagens ou vídeos aos Jobs deste cliente.</p>
+              : <div className="grid max-h-96 grid-cols-2 gap-3 overflow-y-auto sm:grid-cols-4 lg:grid-cols-5">
+                {artworks.map((art) => {
+                  const selected = draftArts.some((slide) => slide.url === art.url);
+                  return <button key={art.id} type="button" aria-pressed={selected} aria-label={`${selected ? 'Desmarcar' : 'Selecionar'} ${art.title}`}
+                    disabled={!selected && draftType === 'single' && draftArts.length === 1}
+                    onClick={() => toggleArt(art)} className={`relative aspect-[4/5] overflow-hidden rounded-lg bg-slate-100 focus-visible:outline focus-visible:outline-2 focus-visible:outline-slate-900 disabled:opacity-40 ${selected ? 'ring-2 ring-slate-900' : ''}`}>
+                    {art.kind === 'video' ? <video src={art.url} className="size-full object-contain" muted preload="metadata" /> : <StorageImage src={art.url} alt="" className="size-full object-contain" />}
+                    <span className="absolute inset-x-0 bottom-0 bg-black/70 p-2 text-left text-[10px] text-white">{art.title}</span>
+                    {selected && <span className="absolute right-2 top-2 rounded-full bg-white p-1"><Check className="size-3" /></span>}
+                  </button>;
+                })}
+              </div>}
+            {draftType && <div className="mt-5 border-t border-slate-200 pt-4">
+              <h3 className="text-sm font-semibold">Rascunho · {draftArts.length} {draftArts.length === 1 ? 'arte' : 'artes'}</h3>
+              <p className="mt-1 text-xs text-slate-500">{draftType === 'single' ? 'Selecione uma arte.' : 'Selecione pelo menos duas artes. A primeira é a capa.'}</p>
+              <ol className="my-3 space-y-2">
+                {draftArts.map((art, index) => <li key={art.id} className="flex flex-wrap items-center gap-2 rounded-lg bg-slate-50 p-2">
+                  <span className="min-w-0 flex-1 text-xs">{index + 1}. {art.title}{index === 0 ? ' (capa)' : ''}</span>
+                  <Button size="sm" variant="outline" disabled={index === 0} onClick={() => moveSlide(index, 0)}>Definir capa</Button>
+                  <Button size="icon" variant="ghost" aria-label={`Mover slide ${index + 1} para antes`} disabled={index === 0} onClick={() => moveSlide(index, index - 1)}><ChevronLeft className="size-4" /></Button>
+                  <Button size="icon" variant="ghost" aria-label={`Mover slide ${index + 1} para depois`} disabled={index === draftArts.length - 1} onClick={() => moveSlide(index, index + 1)}><ChevronRight className="size-4" /></Button>
+                  <Button size="icon" variant="ghost" aria-label={`Remover ${art.title} do rascunho`} onClick={() => toggleArt(art)}><X className="size-4" /></Button>
+                </li>)}
+              </ol>
+              <label htmlFor="draft-caption" className="mb-2 block text-sm font-medium">Legenda da publicação (opcional)</label>
+              <Textarea id="draft-caption" value={draftCaption} onChange={(event) => { setDraftCaption(event.target.value); setCaptionTouched(true); }} placeholder="Uma legenda para toda a publicação" className="min-h-32" />
+              {draftArts.filter((art, index, all) => art.caption && all.findIndex((other) => other.caption === art.caption) === index).map((art) => <Button key={art.id} variant="link" className="h-auto whitespace-normal text-left text-xs" onClick={() => { setDraftCaption(art.caption); setCaptionTouched(true); }}>Usar legenda existente de {art.title}</Button>)}
+              <div className="mt-3 flex flex-wrap gap-2">
+                <Button disabled={!draftValid} onClick={addPost}><Plus className="mr-2 size-4" />Adicionar publicação ao perfil</Button>
+                <Button variant="outline" onClick={cancelDraft}>Cancelar rascunho</Button>
+              </div>
+            </div>}
           </div>
 
           {activePost && (
@@ -214,7 +295,7 @@ export function InstagramMockupWorkspace() {
                 </div>
                 <Button type="button" variant="ghost" onClick={() => removePost(activePost.id)} className="h-8 gap-1 text-xs text-slate-500 hover:text-red-600"><X className="size-3.5" /> Tirar do perfil</Button>
               </div>
-              <Textarea value={caption} onChange={(event) => setCaption(event.target.value)} placeholder="Escreva a legenda como ela aparecerá no Instagram..." className="min-h-32 resize-y" />
+              <Textarea aria-label="Editar legenda da publicação" value={caption} onChange={(event) => setCaption(event.target.value)} placeholder="Escreva a legenda como ela aparecerá no Instagram..." className="min-h-32 resize-y" />
               <Button type="button" onClick={saveCaption} className="mt-3 gap-2 bg-slate-900 text-white"><Check className="size-4" /> Salvar legenda</Button>
             </div>
           )}
@@ -260,7 +341,7 @@ export function InstagramMockupWorkspace() {
 
                 <div className="mt-3 leading-snug">
                   <p className="text-[13px] font-semibold text-slate-900">{clientLabel}</p>
-                  <p className="text-[12px] text-slate-600">Feed aprovado pela KASA · <span className="text-[#00376b]">@{handle}</span></p>
+                  <p className="text-[12px] text-slate-600">Prévia do perfil · <span className="text-[#00376b]">@{handle}</span></p>
                   <p className="mt-1 text-[12px] text-slate-500">Planejamento de conteúdo</p>
                 </div>
 
@@ -303,6 +384,10 @@ export function InstagramMockupWorkspace() {
                     return (
                       <div
                         key={post.id}
+                        role="button"
+                        tabIndex={0}
+                        aria-label={`Abrir publicação ${index + 1}`}
+                        onKeyDown={(event) => { if (event.target === event.currentTarget && (event.key === "Enter" || event.key === " ")) { event.preventDefault(); selectPost(post); setOpenPostId(post.id); setCarouselIndex(0); } }}
                         draggable
                         onDragStart={() => setDragId(post.id)}
                         onDragEnd={() => setDragId(null)}
@@ -311,7 +396,7 @@ export function InstagramMockupWorkspace() {
                         onClick={() => { selectPost(post); setOpenPostId(post.id); setCarouselIndex(0); }}
                         className={`group relative aspect-[4/5] cursor-grab overflow-hidden bg-slate-100 active:cursor-grabbing ${isActive ? "outline outline-2 -outline-offset-2 outline-slate-900" : ""} ${isDragging ? "opacity-40" : ""}`}
                       >
-                        <StorageImage src={post.content_url || post.thumbnail_url || ""} alt="" className="size-full object-cover" thumbWidth={420} />
+                        <StorageImage src={post.content_url || post.thumbnail_url || ""} alt="" className="size-full object-contain" thumbWidth={420} />
                         {post.content_type === "video" && (
                           <span className="absolute right-1.5 top-1.5 text-white drop-shadow"><PlaySquare className="size-3.5 fill-white/90" /></span>
                         )}
@@ -347,7 +432,7 @@ export function InstagramMockupWorkspace() {
                     onPointerUp={(event) => finishCarouselDrag(event.clientX)}
                     onPointerLeave={(event) => finishCarouselDrag(event.clientX)}
                   >
-                    <StorageImage src={openSlides[carouselIndex]?.url || ""} alt="" className="pointer-events-none size-full object-cover" />
+                    <StorageImage src={openSlides[carouselIndex]?.url || ""} alt="" className="pointer-events-none size-full object-contain" />
                     {openSlides.length > 1 && (
                       <div className="absolute inset-x-0 top-2 flex justify-center gap-1">
                         {openSlides.map((slide, index) => (
@@ -357,8 +442,8 @@ export function InstagramMockupWorkspace() {
                     )}
                     {openSlides.length > 1 && (
                       <>
-                        <button type="button" onClick={() => setCarouselIndex((index) => Math.max(0, index - 1))} disabled={carouselIndex === 0} className="absolute left-2 top-1/2 grid size-7 -translate-y-1/2 place-items-center rounded-full bg-white/90 disabled:opacity-30"><ChevronLeft className="size-4" /></button>
-                        <button type="button" onClick={() => setCarouselIndex((index) => Math.min(openSlides.length - 1, index + 1))} disabled={carouselIndex === openSlides.length - 1} className="absolute right-2 top-1/2 grid size-7 -translate-y-1/2 place-items-center rounded-full bg-white/90 disabled:opacity-30"><ChevronRight className="size-4" /></button>
+                        <button type="button" aria-label="Slide anterior" onClick={() => setCarouselIndex((index) => Math.max(0, index - 1))} disabled={carouselIndex === 0} className="absolute left-2 top-1/2 grid size-7 -translate-y-1/2 place-items-center rounded-full bg-white/90 disabled:opacity-30"><ChevronLeft className="size-4" /></button>
+                        <button type="button" aria-label="Próximo slide" onClick={() => setCarouselIndex((index) => Math.min(openSlides.length - 1, index + 1))} disabled={carouselIndex === openSlides.length - 1} className="absolute right-2 top-1/2 grid size-7 -translate-y-1/2 place-items-center rounded-full bg-white/90 disabled:opacity-30"><ChevronRight className="size-4" /></button>
                         <span className="absolute right-2 top-2 rounded-full bg-black/60 px-2 py-1 text-[10px] text-white">{carouselIndex + 1}/{openSlides.length}</span>
                       </>
                     )}
