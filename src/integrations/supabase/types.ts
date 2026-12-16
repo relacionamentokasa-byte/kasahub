@@ -3129,6 +3129,55 @@ export type Database = {
         }
         Relationships: []
       }
+      mockup_profiles: {
+        Row: {
+          client_id: string
+          created_at: string
+          created_by: string | null
+          id: string
+          posts: NonNullable<Json>
+          share_expires_at: string | null
+          share_token_hash: string | null
+          updated_at: string
+        }
+        ComputedFields: never
+        Insert: {
+          client_id: string
+          created_at?: string
+          created_by?: string | null
+          id?: string
+          posts?: NonNullable<Json>
+          share_expires_at?: string | null
+          share_token_hash?: string | null
+          updated_at?: string
+        }
+        Update: {
+          client_id?: string
+          created_at?: string
+          created_by?: string | null
+          id?: string
+          posts?: NonNullable<Json>
+          share_expires_at?: string | null
+          share_token_hash?: string | null
+          updated_at?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "mockup_profiles_client_id_fkey"
+            columns: ["client_id"]
+            isOneToOne: true
+            referencedRelation: "clients"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "mockup_profiles_created_by_fkey"
+            columns: ["created_by"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       notificacoes: {
         Row: {
           created_at: string | null

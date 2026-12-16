@@ -6,3 +6,9 @@
 - [x] Usar uma consulta leve de Jobs no Dashboard.
 - [x] Compartilhar a sessão entre perfil, permissões e notificações.
 - [x] Validar banco, testes, build e navegação autenticada.
+
+# Integração dos Mockups
+
+- [x] Criar os perfis por cliente com acesso restrito à equipe.
+- [ ] Conectar e proteger salvamento, carregamento e compartilhamento.
+- [ ] Validar persistência, links e compilação.

@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { useQuery } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ImagePlus, Camera, GripVertical, Send, Plus, Check, Grid3x3, PlaySquare, Bookmark, X, MapPin, Settings, ChevronLeft, ChevronRight, Heart, MessageCircle } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
@@ -36,14 +36,41 @@ export function InstagramMockupWorkspace() {
   const [carouselIndex, setCarouselIndex] = useState(0);
   const [carouselDragStart, setCarouselDragStart] = useState<number | null>(null);
   const [editingId, setEditingId] = useState<string | null>(null);
-  const [profileLoading, setProfileLoading] = useState(false);
-  const [profileSaving, setProfileSaving] = useState(false);
   const [profileError, setProfileError] = useState<string | null>(null);
   const [sharing, setSharing] = useState(false);
-  const loadVersion = useRef(0);
+  const savingRef = useRef(false);
+  const queryClient = useQueryClient();
+  const profileQuery = useQuery({
+    queryKey: ["mockups", "profile", clientId],
+    enabled: Boolean(clientId),
+    refetchOnWindowFocus: false,
+    queryFn: async ({ signal }) => {
+      const { data: { session } } = await supabase.auth.getSession();
+      const response = await fetch(`/api/mockups/${clientId}`, { headers: session?.access_token ? { Authorization: `Bearer ${session.access_token}` } : {}, signal });
+      if (!response.ok) throw new Error("Não foi possível carregar o mockup. Tente selecionar o cliente novamente.");
+      return await response.json() as { profile: { posts: MockupPost[] } };
+    },
+  });
+  const saveMutation = useMutation({
+    scope: { id: `mockup-profile-${clientId}` },
+    mutationFn: async (nextPosts: MockupPost[]) => {
+      const controller = new AbortController();
+      const timeout = window.setTimeout(() => controller.abort(), 15_000);
+      try {
+        const { data: { session } } = await supabase.auth.getSession();
+        const response = await fetch(`/api/mockups/${clientId}`, { method: "PUT", headers: { "Content-Type": "application/json", ...(session?.access_token ? { Authorization: `Bearer ${session.access_token}` } : {}) }, body: JSON.stringify({ posts: nextPosts }), signal: controller.signal });
+        if (!response.ok) throw new Error("Não foi possível salvar o mockup. Tente novamente.");
+        return await response.json() as { profile: { posts: MockupPost[] } };
+      } finally { window.clearTimeout(timeout); }
+    },
+    onSuccess: (data) => queryClient.setQueryData(["mockups", "profile", clientId], data),
+  });
+  const profileLoading = Boolean(clientId) && profileQuery.isPending;
+  const profileSaving = saveMutation.isPending;
+  const profileReady = Boolean(clientId) && profileQuery.isSuccess;
 
   const shareOnWhatsApp = async () => {
-    if (!clientId || posts.length === 0 || profileSaving || sharing) return;
+    if (!profileReady || posts.length === 0 || savingRef.current || sharing) return;
     // Open synchronously so the browser does not block the WhatsApp tab after the async save.
     const whatsappWindow = window.open("about:blank", "_blank");
     setSharing(true); setProfileError(null);
@@ -54,7 +81,7 @@ export function InstagramMockupWorkspace() {
         method: "POST",
         headers: session?.access_token ? { Authorization: `Bearer ${session.access_token}` } : {},
       });
-      if (!response.ok) throw new Error("Não foi possível gerar o link de aprovação. Verifique se a tabela de mockups foi criada no Supabase.");
+      if (!response.ok) throw new Error("Não foi possível gerar o link de aprovação. Tente novamente.");
       const body = await response.json() as { share_url?: string };
       if (!body.share_url) throw new Error("O link de aprovação não foi gerado.");
       const text = `Olá! Segue o mockup do perfil de ${clientLabel} para aprovação:\n\n${body.share_url}`;
@@ -71,39 +98,26 @@ export function InstagramMockupWorkspace() {
   };
 
   const saveProfile = async (nextPosts: MockupPost[]) => {
-    if (!clientId) return;
-    setProfileSaving(true); setProfileError(null);
-    const controller = new AbortController();
-    const timeout = window.setTimeout(() => controller.abort(), 15_000);
+    if (!profileReady || savingRef.current) throw new Error("Aguarde o carregamento ou salvamento da montagem.");
+    savingRef.current = true; setProfileError(null);
     try {
-      const { data: { session } } = await supabase.auth.getSession();
-      const response = await fetch(`/api/mockups/${clientId}`, { method: "PUT", headers: { "Content-Type": "application/json", ...(session?.access_token ? { Authorization: `Bearer ${session.access_token}` } : {}) }, body: JSON.stringify({ posts: nextPosts }), signal: controller.signal });
-      if (!response.ok) throw new Error("Não foi possível salvar o mockup. Verifique se a tabela de mockups foi criada no Supabase.");
+      await saveMutation.mutateAsync(nextPosts);
     } catch (error) {
       const message = error instanceof DOMException && error.name === "AbortError"
         ? "O salvamento demorou mais que o esperado. Tente novamente."
         : error instanceof Error ? error.message : "Erro ao salvar.";
       setProfileError(message); throw error;
-    } finally { window.clearTimeout(timeout); setProfileSaving(false); }
+    } finally { savingRef.current = false; }
   };
 
-  const replacePosts = async (next: MockupPost[]) => { setPosts(next); try { await saveProfile(next); } catch { /* erro permanece visível */ } };
+  const replacePosts = async (next: MockupPost[]) => {
+    if (!profileReady || savingRef.current || sharing) return false;
+    try { await saveProfile(next); return true; } catch { return false; }
+  };
 
   useEffect(() => {
-    if (!clientId) return;
-    const version = ++loadVersion.current;
-    setProfileLoading(true); setProfileError(null);
-    void (async () => {
-      try {
-        const { data: { session } } = await supabase.auth.getSession();
-        const response = await fetch(`/api/mockups/${clientId}`, { headers: session?.access_token ? { Authorization: `Bearer ${session.access_token}` } : {} });
-        if (!response.ok) throw new Error("Não foi possível carregar o mockup.");
-        const body = await response.json();
-        if (version === loadVersion.current) setPosts(Array.isArray(body.profile?.posts) ? body.profile.posts : []);
-      } catch (error) { if (version === loadVersion.current) setProfileError(error instanceof Error ? error.message : "Erro ao carregar."); }
-      finally { if (version === loadVersion.current) setProfileLoading(false); }
-    })();
-  }, [clientId]);
+    if (profileQuery.data) setPosts(profileQuery.data.profile.posts);
+  }, [profileQuery.data]);
 
   const startEdit = (post: MockupPost) => {
     setEditingId(post.id); setDraftType(post.format === "carousel" ? "carousel" : "single");
@@ -117,7 +131,7 @@ export function InstagramMockupWorkspace() {
     if (!editingId || !draftType || !draftValid) return;
     const current = posts.find((post) => post.id === editingId); if (!current) return;
     const next: MockupPost[] = posts.map((post) => post.id === editingId ? { ...post, format: draftType, content_url: draftArts[0].url, thumbnail_url: draftArts[0].thumbnail_url || draftArts[0].url, content_type: draftArts[0].kind === "video" ? "video" : "image", slides: draftArts.map(({ id, url, kind, mime_type, thumbnail_url }) => ({ id, url, kind, mime_type, thumbnail_url })), mockupCaption: draftCaption } : post);
-    await replacePosts(next); setEditingId(null); cancelDraft();
+    if (await replacePosts(next)) { setEditingId(null); cancelDraft(); }
   };
 
   const finishCarouselDrag = (clientX: number) => {
@@ -250,7 +264,7 @@ export function InstagramMockupWorkspace() {
   const draftValid = Boolean(clientId && draftType &&
     (draftType === "single" ? draftArts.length === 1 : draftArts.length >= 2));
 
-  const addPost = () => {
+  const addPost = async () => {
     if (!draftValid || !draftType) return;
     const cover = draftArts[0];
     const next: MockupPost = {
@@ -260,10 +274,11 @@ export function InstagramMockupWorkspace() {
       slides: draftArts.map(({ id, url, kind, mime_type, thumbnail_url }) => ({ id, url, kind, mime_type, thumbnail_url })),
       mockupCaption: draftCaption,
     };
-    void replacePosts([...posts, next]);
-    setSelectedId(next.id);
-    setCaption(next.mockupCaption);
-    cancelDraft();
+    if (await replacePosts([...posts, next])) {
+      setSelectedId(next.id);
+      setCaption(next.mockupCaption);
+      cancelDraft();
+    }
   };
 
   const selectPost = (post: MockupPost) => {
@@ -276,23 +291,21 @@ export function InstagramMockupWorkspace() {
     void replacePosts(posts.map((post) => post.id === selectedId ? { ...post, mockupCaption: caption } : post));
   };
 
-  const removePost = (id: string) => {
-    void replacePosts(posts.filter((post) => post.id !== id));
-    if (selectedId === id) setSelectedId(null);
+  const removePost = async (id: string) => {
+    if (await replacePosts(posts.filter((post) => post.id !== id))) {
+      if (selectedId === id) setSelectedId(null);
+    }
   };
 
   const reorderPosts = (fromId: string, toId: string) => {
     if (fromId === toId) return;
-    setPosts((current) => {
-      const from = current.findIndex((post) => post.id === fromId);
-      const to = current.findIndex((post) => post.id === toId);
-      if (from === -1 || to === -1) return current;
-      const next = [...current];
-      const [moved] = next.splice(from, 1);
-      next.splice(to, 0, moved);
-      void saveProfile(next);
-      return next;
-    });
+    const from = posts.findIndex((post) => post.id === fromId);
+    const to = posts.findIndex((post) => post.id === toId);
+    if (from === -1 || to === -1) return;
+    const next = [...posts];
+    const [moved] = next.splice(from, 1);
+    next.splice(to, 0, moved);
+    void replacePosts(next);
   };
 
   const previewPosts = useMemo(() => posts, [posts]);
@@ -307,9 +320,9 @@ export function InstagramMockupWorkspace() {
         </div>
         <div className="flex flex-wrap items-center justify-end gap-3 text-right">
           <p className="max-w-sm text-xs text-slate-600" role="status">
-            {profileError ? profileError : profileSaving ? "Salvando montagem…" : profileLoading ? "Carregando montagem…" : "Montagem salva no servidor."}
+            {profileError || profileQuery.error?.message || (profileSaving ? "Salvando montagem…" : profileLoading ? "Carregando montagem…" : profileReady ? "Montagem salva no servidor." : "Selecione um cliente para começar.")}
           </p>
-          <Button type="button" size="sm" disabled={!clientId || posts.length === 0 || profileSaving || sharing} onClick={() => void shareOnWhatsApp()} className="gap-2 bg-emerald-600 text-white hover:bg-emerald-700">
+          <Button type="button" size="sm" disabled={!profileReady || posts.length === 0 || profileSaving || sharing} onClick={() => void shareOnWhatsApp()} className="gap-2 bg-emerald-600 text-white hover:bg-emerald-700">
             <MessageCircle className="size-4" /> {sharing ? "Gerando link…" : "Enviar para aprovação via WhatsApp"}
           </Button>
         </div>
@@ -319,7 +332,7 @@ export function InstagramMockupWorkspace() {
         <section className="space-y-4">
           <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
             <label className="mb-2 block text-xs font-semibold text-slate-700">1. Escolha o cliente</label>
-            <Select value={clientId} onValueChange={(value) => { setClientId(value); setPosts([]); setSelectedId(null); setCaption(""); cancelDraft(); setOpenPostId(null); setCarouselIndex(0); setCarouselDragStart(null); setDragId(null); }}>
+            <Select value={clientId} disabled={profileSaving || sharing} onValueChange={(value) => { setClientId(value); setProfileError(null); setPosts([]); setSelectedId(null); setCaption(""); cancelDraft(); setOpenPostId(null); setCarouselIndex(0); setCarouselDragStart(null); setDragId(null); }}>
               <SelectTrigger aria-label="Cliente do mockup" className="h-10"><SelectValue placeholder="Selecione um cliente para começar" /></SelectTrigger>
               <SelectContent>{clients.map((client) => <SelectItem key={client.id} value={client.id}>{client.company || client.name}</SelectItem>)}</SelectContent>
             </Select>
@@ -328,7 +341,7 @@ export function InstagramMockupWorkspace() {
           <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
             <h2 className="font-semibold text-slate-900">2. Monte uma publicação</h2>
             <p className="mt-1 text-xs text-slate-500">Escolha o tipo antes de selecionar as artes. Nada entra no perfil até confirmar.</p>
-            <fieldset disabled={!clientId} className="my-4">
+            <fieldset disabled={!profileReady || profileSaving || sharing} className="my-4">
               <legend className="mb-2 text-sm font-medium">Tipo de publicação</legend>
               <div className="flex gap-4">
                 {([['single', 'Post único'], ['carousel', 'Carrossel']] as const).map(([value, label]) => (
@@ -372,7 +385,7 @@ export function InstagramMockupWorkspace() {
               <Textarea id="draft-caption" value={draftCaption} onChange={(event) => { setDraftCaption(event.target.value); setCaptionTouched(true); }} placeholder="Uma legenda para toda a publicação" className="min-h-32" />
               {draftArts.filter((art, index, all) => art.caption && all.findIndex((other) => other.caption === art.caption) === index).map((art) => <Button key={art.id} variant="link" className="h-auto whitespace-normal text-left text-xs" onClick={() => { setDraftCaption(art.caption); setCaptionTouched(true); }}>Usar legenda existente de {art.title}</Button>)}
               <div className="mt-3 flex flex-wrap gap-2">
-                <Button disabled={!draftValid} onClick={() => editingId ? void confirmEdit() : addPost()}><Plus className="mr-2 size-4" />{editingId ? "Salvar edição" : "Adicionar publicação ao perfil"}</Button>
+                <Button disabled={!draftValid || !profileReady || profileSaving || sharing} onClick={() => editingId ? void confirmEdit() : void addPost()}><Plus className="mr-2 size-4" />{editingId ? "Salvar edição" : "Adicionar publicação ao perfil"}</Button>
                 <Button variant="outline" onClick={cancelDraft}>Cancelar rascunho</Button>
               </div>
             </div>}
@@ -386,10 +399,10 @@ export function InstagramMockupWorkspace() {
                   <Button type="button" variant="outline" disabled={profileSaving} onClick={() => startEdit(activePost)} className="mt-2 gap-2"><Settings className="size-3.5" /> Editar publicação</Button>
                   <p className="mt-0.5 text-xs text-slate-500">{activePost.title}</p>
                 </div>
-                <Button type="button" variant="ghost" onClick={() => removePost(activePost.id)} className="h-8 gap-1 text-xs text-slate-500 hover:text-red-600"><X className="size-3.5" /> Tirar do perfil</Button>
+                <Button type="button" variant="ghost" disabled={profileSaving || sharing} onClick={() => void removePost(activePost.id)} className="h-8 gap-1 text-xs text-slate-500 hover:text-red-600"><X className="size-3.5" /> Tirar do perfil</Button>
               </div>
               <Textarea aria-label="Editar legenda da publicação" value={caption} onChange={(event) => setCaption(event.target.value)} placeholder="Escreva a legenda como ela aparecerá no Instagram..." className="min-h-32 resize-y" />
-              <Button type="button" onClick={saveCaption} className="mt-3 gap-2 bg-slate-900 text-white"><Check className="size-4" /> Salvar legenda</Button>
+              <Button type="button" disabled={profileSaving || sharing} onClick={saveCaption} className="mt-3 gap-2 bg-slate-900 text-white"><Check className="size-4" /> Salvar legenda</Button>
             </div>
           )}
         </section>

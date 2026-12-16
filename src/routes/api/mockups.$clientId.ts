@@ -16,9 +16,9 @@ export const Route = createFileRoute("/api/mockups/$clientId")({
       if (!(await requireTeamUser(request))) return Response.json({ error: "unauthorized" }, { status: 401 });
       const parsed = ClientIdSchema.safeParse(params.clientId);
       if (!parsed.success) return Response.json({ error: "invalid_client_id" }, { status: 400 });
-      const { data, error } = await (supabaseAdmin as any).from("mockup_profiles").select("*").eq("client_id", parsed.data).maybeSingle();
+      const { data, error } = await supabaseAdmin.from("mockup_profiles").select("client_id, posts, updated_at, share_expires_at").eq("client_id", parsed.data).maybeSingle();
       if (error) return Response.json({ error: "db_error" }, { status: 500 });
-      return Response.json({ profile: data ?? { client_id: parsed.data, posts: [] } });
+      return Response.json({ profile: data ?? { client_id: parsed.data, posts: [] } }, { headers: { "Cache-Control": "no-store" } });
     },
     PUT: async ({ params, request }) => {
       const user = await requireTeamUser(request);
@@ -27,9 +27,9 @@ export const Route = createFileRoute("/api/mockups/$clientId")({
       if (!parsedId.success) return Response.json({ error: "invalid_client_id" }, { status: 400 });
       const body = SaveSchema.safeParse(await request.json().catch(() => null));
       if (!body.success) return Response.json({ error: "invalid_body" }, { status: 400 });
-      const { data, error } = await (supabaseAdmin as any).from("mockup_profiles").upsert({ client_id: parsedId.data, posts: body.data.posts, created_by: user.id }, { onConflict: "client_id" }).select("*").single();
+      const { data, error } = await supabaseAdmin.from("mockup_profiles").upsert({ client_id: parsedId.data, posts: body.data.posts, created_by: user.id }, { onConflict: "client_id" }).select("client_id, posts, updated_at, share_expires_at").single();
       if (error) return Response.json({ error: "db_error" }, { status: 500 });
-      return Response.json({ profile: data });
+      return Response.json({ profile: data }, { headers: { "Cache-Control": "no-store" } });
     },
     POST: async ({ params, request }) => {
       const user = await requireTeamUser(request);
@@ -37,9 +37,9 @@ export const Route = createFileRoute("/api/mockups/$clientId")({
       const parsedId = ClientIdSchema.safeParse(params.clientId);
       if (!parsedId.success) return Response.json({ error: "invalid_client_id" }, { status: 400 });
       const token = randomBytes(32).toString("base64url");
-      const { data, error } = await (supabaseAdmin as any).from("mockup_profiles").upsert({ client_id: parsedId.data, share_token_hash: tokenHash(token), share_expires_at: new Date(Date.now() + 30 * 86400000).toISOString(), created_by: user.id }, { onConflict: "client_id" }).select("*").single();
+      const { data, error } = await supabaseAdmin.from("mockup_profiles").upsert({ client_id: parsedId.data, share_token_hash: tokenHash(token), share_expires_at: new Date(Date.now() + 30 * 86400000).toISOString(), created_by: user.id }, { onConflict: "client_id" }).select("client_id, posts, updated_at, share_expires_at").single();
       if (error) return Response.json({ error: "db_error" }, { status: 500 });
-      return Response.json({ profile: data, share_url: `${new URL(request.url).origin}/mockup-compartilhado/${token}` });
+      return Response.json({ profile: data, share_url: `${new URL(request.url).origin}/mockup-compartilhado/${token}` }, { headers: { "Cache-Control": "no-store" } });
     },
   } },
 });
