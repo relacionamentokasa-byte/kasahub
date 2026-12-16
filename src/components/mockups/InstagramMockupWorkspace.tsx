@@ -91,13 +91,14 @@ export function InstagramMockupWorkspace() {
     setEditingId(post.id); setDraftType(post.format === "carousel" ? "carousel" : "single");
     setDraftCaption(post.mockupCaption); setCaptionTouched(true);
     const source = post as ApprovalItem;
-    setDraftArts((post.slides?.length ? post.slides : [{ id: post.id, url: post.content_url || "", kind: post.content_type === "video" ? "video" : "image" }]).map((slide) => ({ ...slide, title: post.title, caption: post.mockupCaption, source })));
+    const slides: ApprovalSlide[] = post.slides?.length ? post.slides : [{ id: post.id, url: post.content_url || "", kind: post.content_type === "video" ? "video" : "image" }];
+    setDraftArts(slides.map((slide) => ({ ...slide, title: post.title, caption: post.mockupCaption, source })));
   };
 
   const confirmEdit = async () => {
     if (!editingId || !draftType || !draftValid) return;
     const current = posts.find((post) => post.id === editingId); if (!current) return;
-    const next = posts.map((post) => post.id === editingId ? { ...post, format: draftType, content_url: draftArts[0].url, thumbnail_url: draftArts[0].thumbnail_url || draftArts[0].url, content_type: draftArts[0].kind, slides: draftArts.map(({ id, url, kind, mime_type, thumbnail_url }) => ({ id, url, kind, mime_type, thumbnail_url })), mockupCaption: draftCaption } : post);
+    const next: MockupPost[] = posts.map((post) => post.id === editingId ? { ...post, format: draftType, content_url: draftArts[0].url, thumbnail_url: draftArts[0].thumbnail_url || draftArts[0].url, content_type: draftArts[0].kind === "video" ? "video" : "image", slides: draftArts.map(({ id, url, kind, mime_type, thumbnail_url }) => ({ id, url, kind, mime_type, thumbnail_url })), mockupCaption: draftCaption } : post);
     await replacePosts(next); setEditingId(null); cancelDraft();
   };
 
@@ -192,7 +193,7 @@ export function InstagramMockupWorkspace() {
     ? openPost.slides
     : openPost ? [{ id: openPost.id, url: openPost.content_url || openPost.thumbnail_url || "", kind: openPost.content_type === "video" ? "video" : "image" as const }] : [];
   const artworks: DraftArt[] = available.flatMap((item) => {
-    const slides = item.slides?.length ? item.slides : item.content_url
+    const slides: ApprovalSlide[] = item.slides?.length ? item.slides : item.content_url
       && (item.content_type === "image" || item.content_type === "video")
       ? [{ id: item.id, url: item.content_url, kind: item.content_type }] : [];
     return slides.filter((slide) => slide.url).map((slide, index) => ({
