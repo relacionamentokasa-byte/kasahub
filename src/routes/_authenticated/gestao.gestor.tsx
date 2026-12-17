@@ -148,6 +148,7 @@ function GestorPage() {
 
   const [recadoOpen, setRecadoOpen] = useState(false);
   const [selectedMembers, setSelectedMembers] = useState<string[]>([]);
+  const [selectedCapacityMember, setSelectedCapacityMember] = useState<string | null>(null);
   const [title, setTitle] = useState("");
   const [message, setMessage] = useState("");
 
@@ -420,6 +421,23 @@ function GestorPage() {
   }, [creativeAssignments, freelancerById, jobs]);
 
   const capacityMemberCount = operationMembers.length + creativeMembers.length;
+  const selectedCapacityMemberData = [...operationMembers, ...creativeMembers].find((member) => member.id === selectedCapacityMember) ?? null;
+  const selectedCapacityJobs = selectedCapacityMemberData
+    ? jobs.filter((job) => {
+        if (job.done_at || (job.status && !activeStatuses.has(job.status))) return false;
+        const ownsJob = (job.main_responsible_id || job.assignee_id) === selectedCapacityMember;
+        const hasCreativeAssignment = creativeAssignments.some((assignment) =>
+          assignment.job_id === job.id &&
+          !assignment.done &&
+          (assignment.responsible_id === selectedCapacityMember || assignment.partner_id === selectedCapacityMember),
+        );
+        return ownsJob || hasCreativeAssignment;
+      }).sort((a, b) => {
+        const aOverdue = a.due_date && a.due_date < todayIso();
+        const bOverdue = b.due_date && b.due_date < todayIso();
+        return Number(bOverdue) - Number(aOverdue) || (a.due_date ?? "9999").localeCompare(b.due_date ?? "9999");
+      })
+    : [];
 
   const jobAssignmentsById = useMemo(() => {
     const assignments = new Map<string, string[]>();
@@ -511,7 +529,7 @@ function GestorPage() {
           <aside className="space-y-6">
             <Card>
               <CardHeader className="flex flex-row items-start justify-between gap-3 space-y-0 pb-3"><div><CardTitle className="text-base">Capacidade da equipe</CardTitle><p className="mt-1 text-xs text-muted-foreground">Carga atual por responsabilidade e participação criativa.</p></div><Link to="/jobs" className="shrink-0 text-xs text-primary hover:underline">Abrir jobs</Link></CardHeader>
-              <CardContent>{isManagerLoading ? <LoadingRows /> : capacityMemberCount === 0 ? <EmptyState icon={CheckCircle2} text="Nenhuma atribuição ativa encontrada." /> : <div className="space-y-5"><div><p className="mb-2 text-[11px] font-medium uppercase tracking-wide text-muted-foreground">Responsabilidade final</p><div className="space-y-3">{operationMembers.slice(0, 8).map((member) => <CapacityMemberRow key={member.id} member={member} />)}</div></div>{creativeMembers.length > 0 && <div className="border-t pt-4"><p className="mb-2 text-[11px] font-medium uppercase tracking-wide text-muted-foreground">Participação criativa · freelancers</p><div className="space-y-3">{creativeMembers.slice(0, 5).map((member) => <CapacityMemberRow key={member.id} member={member} />)}</div></div>}</div>}</CardContent>
+              <CardContent>{isManagerLoading ? <LoadingRows /> : capacityMemberCount === 0 ? <EmptyState icon={CheckCircle2} text="Nenhuma atribuição ativa encontrada." /> : <div className="space-y-5"><div><p className="mb-2 text-[11px] font-medium uppercase tracking-wide text-muted-foreground">Responsabilidade final</p><div className="space-y-3">{operationMembers.slice(0, 8).map((member) => <CapacityMemberRow key={member.id} member={member} selected={selectedCapacityMember === member.id} onClick={() => setSelectedCapacityMember(selectedCapacityMember === member.id ? null : member.id)} />)}</div></div>{creativeMembers.length > 0 && <div className="border-t pt-4"><p className="mb-2 text-[11px] font-medium uppercase tracking-wide text-muted-foreground">Participação criativa · freelancers</p><div className="space-y-3">{creativeMembers.slice(0, 5).map((member) => <CapacityMemberRow key={member.id} member={member} selected={selectedCapacityMember === member.id} onClick={() => setSelectedCapacityMember(selectedCapacityMember === member.id ? null : member.id)} />)}</div></div>}{selectedCapacityMemberData && <div className="border-t pt-4"><div className="mb-3 flex items-center justify-between"><div><p className="text-sm font-medium">Jobs de {selectedCapacityMemberData.name}</p><p className="text-xs text-muted-foreground">{selectedCapacityJobs.length} {selectedCapacityJobs.length === 1 ? "item ativo" : "itens ativos"}</p></div><button type="button" className="text-xs text-muted-foreground hover:text-foreground" onClick={() => setSelectedCapacityMember(null)}>Fechar</button></div>{selectedCapacityJobs.length === 0 ? <p className="text-xs text-muted-foreground">Nenhum job ativo encontrado.</p> : <div className="space-y-2">{selectedCapacityJobs.map((job) => <Link key={job.id} to="/jobs" search={{ job: job.id }} className="block rounded-lg border border-border/60 p-2.5 transition-colors hover:bg-muted/50"><div className="flex items-start justify-between gap-2"><p className="min-w-0 truncate text-xs font-medium">{job.title}</p><span className={`shrink-0 text-[10px] font-medium ${job.due_date && job.due_date < todayIso() ? "text-rose-600" : "text-muted-foreground"}`}>{job.due_date && job.due_date < todayIso() ? "Atrasado" : formatDate(job.due_date)}</span></div><p className="mt-1 truncate text-[11px] text-muted-foreground">{job.clients?.company || job.clients?.name || job.projects?.name || "Sem projeto"}</p></Link>)}</div>}</div>}</div>}</CardContent>
             </Card>
 
             <Card>
@@ -533,13 +551,26 @@ function MetricCard({ icon: Icon, label, value, tone, loading, href }: { icon: t
   return href ? <a href={href} className="block transition-transform hover:-translate-y-0.5">{content}</a> : content;
 }
 
-function CapacityMemberRow({ member }: { member: { id: string; name: string; avatarUrl: string | null; kind: string; active: number; overdue: number; dueThisWeek: number; creativeSteps: number } }) {
+function CapacityMemberRow({ member, selected, onClick }: { member: { id: string; name: string; avatarUrl: string | null; kind: string; active: number; overdue: number; dueThisWeek: number; creativeSteps: number }; selected: boolean; onClick: () => void }) {
   const load = member.overdue >= 3 || member.active >= 8 ? "Sobrecarga" : member.overdue > 0 || member.active >= 5 ? "Atenção" : "Normal";
   const loadClass = load === "Sobrecarga" ? "bg-rose-500" : load === "Atenção" ? "bg-amber-500" : "bg-emerald-500";
   const loadTextClass = load === "Sobrecarga" ? "text-rose-700 dark:text-rose-300" : load === "Atenção" ? "text-amber-700 dark:text-amber-300" : "text-emerald-700 dark:text-emerald-300";
   return (
-    <div className="border-b border-border/50 pb-3 last:border-0 last:pb-0">
-      <div className="flex items-center gap-3">
+    <div
+      className={`cursor-pointer rounded-lg border-b border-border/50 pb-3 last:border-0 last:pb-0 ${selected ? "bg-muted/50" : "hover:bg-muted/30"}`}
+      onClick={onClick}
+      onKeyDown={(event) => {
+        if (event.key === "Enter" || event.key === " ") {
+          event.preventDefault();
+          onClick();
+        }
+      }}
+      role="button"
+      tabIndex={0}
+      aria-expanded={selected}
+      aria-label={`Ver jobs de ${member.name}`}
+    >
+      <div className="flex items-center gap-3 px-2 pt-2">
         <Avatar className="size-9 shrink-0">
           <AvatarImage src={member.avatarUrl ?? undefined} />
           <AvatarFallback className="text-[10px]">{initials(member.name)}</AvatarFallback>
