@@ -490,34 +490,74 @@ export async function moveStrategicActionExecution(input: {
   if (rowError) throw strategicSchemaError(rowError);
   if (!row) throw new Error("Não foi possível encontrar esta execução para mover.");
 
-  if (row.job_id) {
-    const { error: jobError } = await db
-      .from("jobs")
-      .update({ planning_month: input.targetPlanningMonth, strategic_node_id: input.targetNodeId })
-      .eq("id", row.job_id);
-    if (jobError) throw strategicSchemaError(jobError);
+  const slotTaken = async (calendarId: string) => {
+    const { data, error } = await db
+      .from("strategic_action_jobs")
+      .select("id")
+      .eq("calendar_id", calendarId)
+      .eq("planning_month", input.targetPlanningMonth)
+      .neq("id", input.executionId)
+      .maybeSingle();
+    if (error) throw strategicSchemaError(error);
+    return Boolean(data);
+  };
+
+  let resolvedCalendarId = input.targetCalendarId;
+  if (await slotTaken(resolvedCalendarId)) {
+    const { data: nodeCalendars, error: calendarsError } = await db
+      .from("strategic_action_calendars")
+      .select("id, name")
+      .eq("strategic_node_id", input.targetNodeId)
+      .order("sort_order", { ascending: true });
+    if (calendarsError) throw strategicSchemaError(calendarsError);
+
+    const calendars = (nodeCalendars ?? []) as Array<{ id: string; name?: string }>;
+    let free: string | undefined;
+    for (const calendar of calendars) {
+      if (calendar.id === resolvedCalendarId) continue;
+      if (!(await slotTaken(calendar.id))) {
+        free = calendar.id;
+        break;
+      }
+    }
+
+    if (!free) {
+      const existingNames = new Set(
+        calendars.map((calendar) => String(calendar.name ?? "").toLowerCase()),
+      );
+      let n = (nodeCalendars?.length ?? 0) + 1;
+      while (existingNames.has(`campanha extra ${n}`.toLowerCase())) n += 1;
+      const created = await createStrategicActionCalendar({
+        strategic_node_id: input.targetNodeId,
+        name: `Campanha extra ${n}`,
+        sort_order: n,
+      });
+      free = created.id;
+    }
+    resolvedCalendarId = free;
   }
 
-  const { data: occupied, error: occupiedError } = await db
-    .from("strategic_action_jobs")
-    .select("id")
-    .eq("calendar_id", input.targetCalendarId)
-    .eq("planning_month", input.targetPlanningMonth)
-    .neq("id", input.executionId)
-    .maybeSingle();
-  if (occupiedError) throw strategicSchemaError(occupiedError);
-  if (occupied) throw new Error("Já existe uma campanha neste mês. Escolha um mês vazio.");
+  const target = {
+    strategic_node_id: input.targetNodeId,
+    planning_month: input.targetPlanningMonth,
+    calendar_id: resolvedCalendarId,
+  };
 
   const { data, error } = await db
     .from("strategic_action_jobs")
-    .update({
-      strategic_node_id: input.targetNodeId,
-      planning_month: input.targetPlanningMonth,
-      calendar_id: input.targetCalendarId,
-    })
+    .update(target)
     .eq("id", input.executionId)
     .select("*")
     .single();
   if (error) throw strategicSchemaError(error);
+
+  if (row.job_id) {
+    const { error: jobError } = await db
+      .from("jobs")
+      .update({ planning_month: target.planning_month, strategic_node_id: target.strategic_node_id })
+      .eq("id", row.job_id);
+    if (jobError) throw strategicSchemaError(jobError);
+  }
+
   return data as StrategicActionJob;
 }
