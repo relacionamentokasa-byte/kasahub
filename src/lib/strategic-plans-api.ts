@@ -439,3 +439,85 @@ export async function deleteStrategicActionJob(id: string) {
   const { error } = await db.from("strategic_action_jobs").delete().eq("id", id);
   if (error) throw strategicSchemaError(error);
 }
+
+export async function reorderStrategicActionNodes(planId: string, orderedActionNodeIds: string[]) {
+  const { data: nodes, error: fetchError } = await db
+    .from("strategic_nodes")
+    .select("id, type")
+    .eq("plan_id", planId)
+    .order("sort_order", { ascending: true });
+  if (fetchError) throw strategicSchemaError(fetchError);
+
+  const current = nodes ?? [];
+  const actionIds = current.filter((node: { type: string }) => node.type === "action").map((node: { id: string }) => node.id);
+  const ordered = [...orderedActionNodeIds];
+  actionIds.forEach((id: string) => {
+    if (!ordered.includes(id)) ordered.push(id);
+  });
+
+  let cursor = 0;
+  const finalSequence = current.map((node: { id: string; type: string }) =>
+    node.type === "action" ? ordered[cursor++] : node.id,
+  );
+
+  const results = await Promise.all(
+    finalSequence.map((id: string, index: number) =>
+      db.from("strategic_nodes").update({ sort_order: index }).eq("id", id),
+    ),
+  );
+
+  const failed = results.find((result) => result.error);
+  if (failed?.error) throw strategicSchemaError(failed.error);
+}
+
+export async function moveStrategicActionExecution(input: {
+  executionId: string;
+  targetNodeId: string;
+  targetPlanningMonth: string;
+  targetCalendarId: string;
+}) {
+  assertPlanningMonth(input.targetPlanningMonth);
+
+  if (input.executionId.startsWith("legacy-")) {
+    throw new Error("Esta execução ainda não virou calendário. Abra a ação para convertê-la antes de mover.");
+  }
+
+  const { data: row, error: rowError } = await db
+    .from("strategic_action_jobs")
+    .select("*")
+    .eq("id", input.executionId)
+    .maybeSingle();
+  if (rowError) throw strategicSchemaError(rowError);
+  if (!row) throw new Error("Não foi possível encontrar esta execução para mover.");
+
+  if (row.job_id) {
+    const { error: jobError } = await db
+      .from("jobs")
+      .update({ planning_month: input.targetPlanningMonth, strategic_node_id: input.targetNodeId })
+      .eq("id", row.job_id);
+    if (jobError) throw strategicSchemaError(jobError);
+  }
+
+  const { data: occupied, error: occupiedError } = await db
+    .from("strategic_action_jobs")
+    .select("id")
+    .eq("calendar_id", input.targetCalendarId)
+    .eq("planning_month", input.targetPlanningMonth)
+    .neq("id", input.executionId)
+    .maybeSingle();
+  if (occupiedError) throw strategicSchemaError(occupiedError);
+  if (occupied) throw new Error("Já existe uma campanha neste mês. Escolha um mês vazio.");
+
+  const { data, error } = await db
+    .from("strategic_action_jobs")
+    .update({
+      strategic_node_id: input.targetNodeId,
+      planning_month: input.targetPlanningMonth,
+      calendar_id: input.targetCalendarId,
+    })
+    .eq("id", input.executionId)
+    .select("*")
+    .single();
+  if (error) throw strategicSchemaError(error);
+  return data as StrategicActionJob;
+}
