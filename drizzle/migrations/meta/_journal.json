@@ -155,6 +155,13 @@
       "when": 1797875728011,
       "tag": "0021_add_service_pricing_fields",
       "breakpoints": true
+    },
+    {
+      "idx": 22,
+      "version": "7",
+      "when": 1797875784150,
+      "tag": "0022_add_pricing_workday_parameters",
+      "breakpoints": true
     }
   ]
 }

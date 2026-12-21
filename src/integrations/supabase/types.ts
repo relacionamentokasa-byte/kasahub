@@ -3745,7 +3745,9 @@ export type Database = {
           max_freelance_days: number
           mixed_third_party_multiplier: number
           productive_hours_per_member: number
+          productive_time_percent: number
           profit_percent: number
+          reference_workdays: number
           sizes: NonNullable<Json>
           structure_cost: number
           tax_percent: number
@@ -3756,6 +3758,7 @@ export type Database = {
           updated_by: string | null
           urgency_percent: number
           variable_monthly_costs: number
+          workday_hours: number
         }
         ComputedFields: never
         Insert: {
@@ -3772,7 +3775,9 @@ export type Database = {
           max_freelance_days?: number
           mixed_third_party_multiplier?: number
           productive_hours_per_member?: number
+          productive_time_percent?: number
           profit_percent?: number
+          reference_workdays?: number
           sizes?: NonNullable<Json>
           structure_cost?: number
           tax_percent?: number
@@ -3783,6 +3788,7 @@ export type Database = {
           updated_by?: string | null
           urgency_percent?: number
           variable_monthly_costs?: number
+          workday_hours?: number
         }
         Update: {
           base_revenue?: number
@@ -3798,7 +3804,9 @@ export type Database = {
           max_freelance_days?: number
           mixed_third_party_multiplier?: number
           productive_hours_per_member?: number
+          productive_time_percent?: number
           profit_percent?: number
+          reference_workdays?: number
           sizes?: NonNullable<Json>
           structure_cost?: number
           tax_percent?: number
@@ -3809,6 +3817,7 @@ export type Database = {
           updated_by?: string | null
           urgency_percent?: number
           variable_monthly_costs?: number
+          workday_hours?: number
         }
         Relationships: []
       }
