@@ -11,6 +11,7 @@ import {
   Briefcase,
   Layers,
   ListChecks,
+  History,
 } from "lucide-react";
 import { toast } from "sonner";
 import {
@@ -18,6 +19,7 @@ import {
   createService,
   deleteService,
   fetchServices,
+  fetchServicePriceHistory,
   updateService,
   type Service,
 } from "@/lib/services-api";
@@ -49,6 +51,7 @@ export function ServicesManager({ canEdit }: Props) {
   });
   const [editing, setEditing] = useState<Service | null>(null);
   const [creating, setCreating] = useState(false);
+  const [historyService, setHistoryService] = useState<Service | null>(null);
 
   function invalidate() {
     qc.invalidateQueries({ queryKey: ["services"] });
@@ -118,6 +121,17 @@ export function ServicesManager({ canEdit }: Props) {
                     {s.category}
                   </span>
                 )}
+                <Badge variant="outline" className="text-[10px]">
+                  {s.service_type === "third_party" ? "Terceiro" : s.service_type === "mixed" ? "Equipe + terceiro" : s.service_type === "monthly" ? "Mensal" : "Equipe"}
+                </Badge>
+                <Badge variant="outline" className="text-[10px]">
+                  {s.billing_recurrence === "monthly" ? "Recorrente" : "Avulso"}
+                </Badge>
+                {s.price_origin && (
+                  <Badge variant="secondary" className="text-[10px]">
+                    {s.price_origin === "workbook" ? "Planilha" : s.price_origin === "manual" ? "Manual" : s.price_origin === "import" ? "Importação" : "Automático"}
+                  </Badge>
+                )}
                 {!s.is_active && (
                   <Badge variant="secondary" className="text-[10px] font-mono-kasa">
                     Inativo
@@ -137,6 +151,14 @@ export function ServicesManager({ canEdit }: Props) {
             </div>
 
             <div className="flex items-center justify-end gap-1.5 pt-2 sm:pt-0 border-t sm:border-t-0 border-border/40 shrink-0">
+              <Button
+                size="sm"
+                variant="ghost"
+                onClick={() => setHistoryService(s)}
+                className="h-8 px-2.5 text-xs gap-1 cursor-pointer"
+              >
+                <History className="size-3" /> <span className="sm:inline">Histórico</span>
+              </Button>
               <Button
                 size="sm"
                 variant="ghost"
@@ -199,7 +221,81 @@ export function ServicesManager({ canEdit }: Props) {
           }}
         />
       )}
+      {historyService && (
+        <ServicePriceHistoryDialog
+          service={historyService}
+          onClose={() => setHistoryService(null)}
+        />
+      )}
     </div>
+  );
+}
+
+function ServicePriceHistoryDialog({
+  service,
+  onClose,
+}: {
+  service: Service;
+  onClose: () => void;
+}) {
+  const { data: history = [], isLoading, isError } = useQuery({
+    queryKey: ["service-price-history", service.id],
+    queryFn: () => fetchServicePriceHistory(service.id),
+  });
+
+  const priceTypeLabels: Record<string, string> = {
+    practiced: "Preço praticado",
+    minimum: "Preço mínimo",
+    recommended: "Preço recomendado",
+  };
+  const originLabels: Record<string, string> = {
+    workbook: "Planilha",
+    automatic: "Automático",
+    manual: "Manual",
+    import: "Importação",
+  };
+  const currency = new Intl.NumberFormat("pt-BR", {
+    style: "currency",
+    currency: "BRL",
+  });
+
+  return (
+    <Dialog open onOpenChange={(open) => !open && onClose()}>
+      <DialogContent className="sm:max-w-lg">
+        <DialogHeader>
+          <DialogTitle className="flex items-center gap-2 text-base">
+            <History className="size-4 text-primary" /> Histórico de preços
+          </DialogTitle>
+          <DialogDescription className="text-xs">
+            {service.name} · alterações registradas no catálogo.
+          </DialogDescription>
+        </DialogHeader>
+        {isLoading ? (
+          <div className="flex justify-center py-8"><Loader2 className="size-5 animate-spin text-primary" /></div>
+        ) : isError ? (
+          <p className="py-8 text-center text-xs text-destructive">Não foi possível carregar o histórico.</p>
+        ) : history.length === 0 ? (
+          <p className="py-8 text-center text-xs text-muted-foreground">Nenhuma alteração de preço registrada.</p>
+        ) : (
+          <div className="max-h-[45vh] overflow-y-auto space-y-2 pr-1">
+            {history.map((entry) => (
+              <div key={entry.id} className="rounded-lg border border-border/60 bg-muted/20 px-3 py-2.5 flex items-center justify-between gap-3">
+                <div className="min-w-0">
+                  <p className="text-xs font-medium">{priceTypeLabels[entry.price_type] ?? entry.price_type}</p>
+                  <p className="text-[11px] text-muted-foreground">
+                    {originLabels[entry.origin] ?? entry.origin} · {new Date(entry.changed_at).toLocaleString("pt-BR")}
+                  </p>
+                </div>
+                <span className="text-xs font-semibold whitespace-nowrap">{currency.format(Number(entry.price) || 0)}</span>
+              </div>
+            ))}
+          </div>
+        )}
+        <DialogFooter>
+          <Button variant="outline" size="sm" onClick={onClose}>Fechar</Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
   );
 }
 
@@ -221,6 +317,14 @@ function ServiceFormDialog({
     default_scope: (service?.default_scope as string[]) ?? [],
     checklist_items: (service as any)?.checklist_items ?? [],
     contract_template_id: (service as any)?.contract_template_id ?? "",
+    estimated_hours: service?.estimated_hours ?? 0,
+    standard_direct_cost: service?.standard_direct_cost ?? 0,
+    current_practiced_price: service?.current_practiced_price ?? 0,
+    minimum_price: service?.minimum_price ?? 0,
+    recommended_price: service?.recommended_price ?? 0,
+    service_type: service?.service_type ?? "team",
+    billing_recurrence: service?.billing_recurrence ?? "one_time",
+    price_origin: service?.price_origin ?? "automatic",
   });
 
   const { data: templates = [] } = useQuery({
@@ -238,6 +342,14 @@ function ServiceFormDialog({
         default_scope: form.default_scope.filter((x) => x.trim()),
         checklist_items: form.checklist_items.filter((it: any) => (it.text || it).trim()),
         contract_template_id: form.contract_template_id || null,
+        estimated_hours: Number(form.estimated_hours) || 0,
+        standard_direct_cost: Number(form.standard_direct_cost) || 0,
+        current_practiced_price: Number(form.current_practiced_price) || 0,
+        minimum_price: Number(form.minimum_price) || 0,
+        recommended_price: Number(form.recommended_price) || 0,
+        service_type: form.service_type,
+        billing_recurrence: form.billing_recurrence,
+        price_origin: form.price_origin,
       } as any;
       if (!payload.name) throw new Error("Nome obrigatório");
       if (service) return updateService(service.id, payload);
@@ -318,6 +430,34 @@ function ServiceFormDialog({
               </div>
             </div>
 
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+              <div className="space-y-1">
+                <Label className="text-[10px] font-mono-kasa uppercase tracking-wider text-muted-foreground font-semibold">Tipo de serviço</Label>
+                <select className="w-full h-9 px-3 rounded-md border border-input bg-background text-xs" value={form.service_type} onChange={(e) => setForm({ ...form, service_type: e.target.value })}>
+                  <option value="team">Só equipe</option>
+                  <option value="third_party">Só terceiro</option>
+                  <option value="mixed">Equipe + terceiro</option>
+                  <option value="monthly">Cliente mensal</option>
+                </select>
+              </div>
+              <div className="space-y-1">
+                <Label className="text-[10px] font-mono-kasa uppercase tracking-wider text-muted-foreground font-semibold">Recorrência</Label>
+                <select className="w-full h-9 px-3 rounded-md border border-input bg-background text-xs" value={form.billing_recurrence} onChange={(e) => setForm({ ...form, billing_recurrence: e.target.value })}>
+                  <option value="one_time">Avulso</option>
+                  <option value="monthly">Mensal</option>
+                </select>
+              </div>
+              <div className="space-y-1">
+                <Label className="text-[10px] font-mono-kasa uppercase tracking-wider text-muted-foreground font-semibold">Origem dos preços</Label>
+                <select className="w-full h-9 px-3 rounded-md border border-input bg-background text-xs" value={form.price_origin} onChange={(e) => setForm({ ...form, price_origin: e.target.value })}>
+                  <option value="automatic">Automático</option>
+                  <option value="workbook">Planilha</option>
+                  <option value="manual">Manual</option>
+                  <option value="import">Importação</option>
+                </select>
+              </div>
+            </div>
+
             <div className="space-y-1">
               <Label className="text-[10px] font-mono-kasa uppercase tracking-wider text-muted-foreground font-semibold">
                 Template Contratual Padrão
@@ -334,6 +474,34 @@ function ServiceFormDialog({
                   </option>
                 ))}
               </select>
+            </div>
+
+            <div className="space-y-2 rounded-lg border border-border/60 bg-muted/20 p-3">
+              <div>
+                <p className="text-xs font-semibold">Dados de precificação</p>
+                <p className="text-[11px] text-muted-foreground">Use os valores atuais do serviço para alimentar o simulador de propostas.</p>
+              </div>
+              <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
+                {[
+                  ["estimated_hours", "Horas estimadas"],
+                  ["standard_direct_cost", "Custos diretos padrão"],
+                  ["current_practiced_price", "Preço praticado"],
+                  ["minimum_price", "Preço mínimo calculado"],
+                  ["recommended_price", "Preço recomendado"],
+                ].map(([key, label]) => (
+                  <div key={key} className="space-y-1">
+                    <Label className="text-[10px] text-muted-foreground">{label}</Label>
+                    <Input
+                      type="number"
+                      min="0"
+                      step="0.01"
+                      value={form[key as keyof typeof form] as number}
+                      onChange={(e) => setForm({ ...form, [key]: Number(e.target.value) || 0 })}
+                      className="h-8 text-xs"
+                    />
+                  </div>
+                ))}
+              </div>
             </div>
 
             <div className="space-y-1">

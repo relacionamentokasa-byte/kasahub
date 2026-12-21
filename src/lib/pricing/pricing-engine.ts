@@ -1,68 +1,66 @@
 export type PricingServiceType = "team" | "third_party" | "mixed" | "monthly";
-export type PricingSize = "P" | "M" | "G" | "GG";
-
-export interface PricingSizeConfig {
-  days: number;
-  defaultPrice: number;
-}
 
 export interface PricingParameters {
   baseRevenue: number;
   totalProLabore: number;
-  structureCost: number;
   fixedMonthlyCosts: number;
   variableMonthlyCosts: number;
   teamMembers: number;
+  workdayHours: number;
+  referenceWorkdays: number;
+  productiveTimePercent: number;
   productiveHoursPerMember: number;
   internalHourlyCost: number;
   taxPercent: number;
   commissionPercent: number;
-  maxDiscountPercent: number;
   profitPercent: number;
-  billableTimePercent: number;
-  billableDays: number;
-  dayRate: number;
-  thirdPartyMultiplier: number | null;
-  mixedThirdPartyMultiplier: number | null;
-  urgencyPercent: number;
-  maxFreelanceDays: number;
-  sizes: Record<PricingSize, PricingSizeConfig>;
-}
-
-export interface PricingParameterOverrides {
-  thirdPartyMultiplier?: number | null;
-  mixedThirdPartyMultiplier?: number | null;
-  urgencyPercent?: number | null;
-  dayRate?: number | null;
+  maxDiscountPercent: number;
 }
 
 export interface PricingInput {
   serviceType: PricingServiceType;
-  size?: PricingSize;
-  days?: number;
+  estimatedHours?: number;
+  standardDirectCost?: number;
   thirdPartyCost?: number;
+  travelCost?: number;
+  externalProductionCost?: number;
+  mealsCost?: number;
+  otherDirectCost?: number;
+  recommendedPrice?: number;
+  quantity?: number;
+  discountPercent?: number;
   clientCount?: number;
-  urgent?: boolean;
   salePrice?: number;
-  overrides?: PricingParameterOverrides;
 }
 
 export interface PricingDerivedValues {
   operatingAndProfitTarget: number;
   projectCostPercent: number;
-  calculatedThirdPartyMultiplier: number;
-  calculatedMixedThirdPartyMultiplier: number;
-  calculatedDayRate: number;
+  laborCost: number;
+  directCost: number;
+  overheadCost: number;
+  minimumPrice: number;
+  recommendedPrice: number;
+  discountPercent: number;
+  exceedsMaximumDiscount: boolean;
+}
+
+export interface PricingScenario {
+  label: string;
+  price: number;
+  profit: number;
+  marginPercent: number;
 }
 
 export interface PricingResult {
+  scenarios: PricingScenario[];
   floorPrice: number;
   salePrice: number;
   surplus: number;
   surplusPercent: number;
   isBelowFloor: boolean;
-  requiresProjectQuote: boolean;
-  urgencySurcharge: number;
+  isBelowRecommended: boolean;
+  exceedsMaximumDiscount: boolean;
   derived: PricingDerivedValues;
 }
 
@@ -76,31 +74,20 @@ export interface PricingSnapshot {
 }
 
 export const DEFAULT_PRICING_PARAMETERS: PricingParameters = {
-  baseRevenue: 13_000,
-  totalProLabore: 6_484,
-  structureCost: 2_500,
-  fixedMonthlyCosts: 2_500,
-  variableMonthlyCosts: 0,
-  teamMembers: 1,
-  productiveHoursPerMember: 160,
-  internalHourlyCost: 0,
-  taxPercent: 0,
+  baseRevenue: 11_120.25,
+  totalProLabore: 12_000,
+  fixedMonthlyCosts: 2_176.83,
+  variableMonthlyCosts: 1_200,
+  teamMembers: 4,
+  workdayHours: 8,
+  referenceWorkdays: 22,
+  productiveTimePercent: 60,
+  productiveHoursPerMember: 105.6,
+  internalHourlyCost: 28.41,
+  taxPercent: 6,
   commissionPercent: 0,
-  maxDiscountPercent: 0,
-  profitPercent: 10,
-  billableTimePercent: 60,
-  billableDays: 48,
-  dayRate: 215,
-  thirdPartyMultiplier: null,
-  mixedThirdPartyMultiplier: 1.3,
-  urgencyPercent: 30,
-  maxFreelanceDays: 5,
-  sizes: {
-    P: { days: 0.5, defaultPrice: 110 },
-    M: { days: 1, defaultPrice: 220 },
-    G: { days: 2.5, defaultPrice: 650 },
-    GG: { days: 4.5, defaultPrice: 1_100 },
-  },
+  profitPercent: 30,
+  maxDiscountPercent: 10,
 };
 
 const roundCurrency = (value: number) => Math.round((value + Number.EPSILON) * 100) / 100;
@@ -112,67 +99,111 @@ function positive(value: number | null | undefined): number {
 export function derivePricingValues(parameters: PricingParameters): PricingDerivedValues {
   const operatingAndProfitTarget =
     positive(parameters.totalProLabore) +
-    positive(parameters.structureCost) +
+    positive(parameters.fixedMonthlyCosts) +
+    positive(parameters.variableMonthlyCosts) +
     (positive(parameters.baseRevenue) * Math.max(parameters.profitPercent, 0)) / 100;
-  const projectCostPercent = Math.max(100 - parameters.profitPercent - (positive(parameters.totalProLabore) / positive(parameters.baseRevenue)) * 100 - (positive(parameters.structureCost) / positive(parameters.baseRevenue)) * 100, 0);
-  const calculatedThirdPartyMultiplier = projectCostPercent > 0 ? 100 / projectCostPercent : 0;
-  const calculatedMixedThirdPartyMultiplier = 1 + Math.max(parameters.profitPercent, 0) / 100;
-  const calculatedDayRate = positive(parameters.billableDays) > 0
-    ? operatingAndProfitTarget / parameters.billableDays
+  const baseRevenue = positive(parameters.baseRevenue);
+  const projectCostPercent = baseRevenue > 0
+    ? Math.max(100 - (operatingAndProfitTarget / baseRevenue) * 100, 0)
     : 0;
 
   return {
     operatingAndProfitTarget,
     projectCostPercent,
-    calculatedThirdPartyMultiplier,
-    calculatedMixedThirdPartyMultiplier,
-    calculatedDayRate,
+    laborCost: 0,
+    directCost: 0,
+    overheadCost: 0,
+    minimumPrice: 0,
+    recommendedPrice: 0,
+    discountPercent: 0,
+    exceedsMaximumDiscount: false,
   };
 }
 
-function effectiveParameters(parameters: PricingParameters, overrides?: PricingParameterOverrides) {
-  const derived = derivePricingValues(parameters);
-  return {
-    derived,
-    dayRate: positive(overrides?.dayRate) || positive(parameters.dayRate) || derived.calculatedDayRate,
-    thirdPartyMultiplier: positive(overrides?.thirdPartyMultiplier) || positive(parameters.thirdPartyMultiplier) || derived.calculatedThirdPartyMultiplier,
-    mixedThirdPartyMultiplier: positive(overrides?.mixedThirdPartyMultiplier) || positive(parameters.mixedThirdPartyMultiplier) || derived.calculatedMixedThirdPartyMultiplier,
-    urgencyPercent: overrides?.urgencyPercent != null && overrides.urgencyPercent >= 0 ? overrides.urgencyPercent : parameters.urgencyPercent,
-  };
-}
-
-export function calculatePricing(input: PricingInput, parameters: PricingParameters = DEFAULT_PRICING_PARAMETERS): PricingResult {
-  const effective = effectiveParameters(parameters, input.overrides);
-  const days = input.days ?? (input.size ? parameters.sizes[input.size].days : 0);
-  const thirdPartyCost = positive(input.thirdPartyCost);
-  const clientCount = positive(input.clientCount);
-  let floorPrice = 0;
-
-  if (input.serviceType === "team") {
-    floorPrice = input.size ? parameters.sizes[input.size].defaultPrice : days * effective.dayRate;
-  } else if (input.serviceType === "third_party") {
-    floorPrice = thirdPartyCost * effective.thirdPartyMultiplier;
-  } else if (input.serviceType === "mixed") {
-    floorPrice = days * effective.dayRate + thirdPartyCost * effective.mixedThirdPartyMultiplier;
-  } else if (input.serviceType === "monthly") {
-    floorPrice = clientCount > 0 ? effective.derived.operatingAndProfitTarget / clientCount : 0;
-  }
-
-  const requiresProjectQuote = input.serviceType === "team" && days > parameters.maxFreelanceDays;
-  const urgencySurcharge = input.urgent ? floorPrice * Math.max(effective.urgencyPercent, 0) / 100 : 0;
-  floorPrice += urgencySurcharge;
-  const salePrice = input.salePrice == null ? floorPrice : positive(input.salePrice);
+export function calculatePricing(
+  input: PricingInput,
+  parameters: PricingParameters = DEFAULT_PRICING_PARAMETERS,
+): PricingResult {
+  const quantity = Math.max(positive(input.quantity), 1);
+  const estimatedHours = positive(input.estimatedHours) * quantity;
+  const directCost = (
+    positive(input.standardDirectCost) +
+    positive(input.thirdPartyCost) +
+    positive(input.travelCost) +
+    positive(input.externalProductionCost) +
+    positive(input.mealsCost) +
+    positive(input.otherDirectCost)
+  ) * quantity;
+  const internalHourlyCost = positive(parameters.internalHourlyCost);
+  const laborCost = estimatedHours * internalHourlyCost;
+  const sourceCapacity =
+    positive(parameters.teamMembers) *
+    positive(parameters.workdayHours) *
+    positive(parameters.referenceWorkdays) *
+    (Math.min(Math.max(parameters.productiveTimePercent, 0), 100) / 100);
+  const monthlyCapacity = sourceCapacity || positive(parameters.teamMembers) * positive(parameters.productiveHoursPerMember);
+  const overheadCost = monthlyCapacity > 0
+    ? (positive(parameters.fixedMonthlyCosts) + positive(parameters.variableMonthlyCosts)) * (estimatedHours / monthlyCapacity)
+    : 0;
+  const costBase = laborCost + directCost + overheadCost;
+  const margin = Math.min(Math.max(parameters.profitPercent, 0), 99) / 100;
+  const taxAndCommission = Math.min(
+    Math.max(parameters.taxPercent + parameters.commissionPercent, 0),
+    99,
+  ) / 100;
+  const netRate = 1 - taxAndCommission;
+  const floorPrice = costBase > 0 && netRate > 0 ? costBase / netRate : 0;
+  const calculatedRecommendedPrice = costBase > 0 && netRate - margin > 0
+    ? costBase / (netRate - margin)
+    : floorPrice;
+  const recommendedPrice = Math.max(positive(input.recommendedPrice), calculatedRecommendedPrice);
+  const explicitDiscount = input.discountPercent != null
+    ? Math.min(Math.max(Number(input.discountPercent) || 0, 0), 100)
+    : null;
+  const salePrice = explicitDiscount != null
+    ? recommendedPrice * (1 - explicitDiscount / 100)
+    : input.salePrice == null ? recommendedPrice : positive(input.salePrice);
+  const discountPercent = recommendedPrice > 0
+    ? Math.max(0, ((recommendedPrice - salePrice) / recommendedPrice) * 100)
+    : 0;
+  const exceedsMaximumDiscount = parameters.maxDiscountPercent > 0 && discountPercent > parameters.maxDiscountPercent;
   const surplus = salePrice - floorPrice;
+  const scenario = (label: string, price: number): PricingScenario => ({
+    label,
+    price: roundCurrency(price),
+    profit: roundCurrency(price * netRate - costBase),
+    marginPercent: price > 0 ? roundCurrency(((price * netRate - costBase) / price) * 100) : 0,
+  });
+  const scenarios = [
+    scenario("Preço atual/praticado", salePrice),
+    scenario("Preço mínimo", floorPrice),
+    scenario("Preço recomendado", recommendedPrice),
+    scenario(
+      "Recomendado com desconto máximo",
+      recommendedPrice * (1 - Math.min(Math.max(parameters.maxDiscountPercent, 0), 100) / 100),
+    ),
+  ];
+  const derived = {
+    ...derivePricingValues(parameters),
+    laborCost: roundCurrency(laborCost),
+    directCost: roundCurrency(directCost),
+    overheadCost: roundCurrency(overheadCost),
+    minimumPrice: roundCurrency(floorPrice),
+    recommendedPrice: roundCurrency(recommendedPrice),
+    discountPercent: roundCurrency(discountPercent),
+    exceedsMaximumDiscount,
+  };
 
   return {
+    scenarios,
     floorPrice: roundCurrency(floorPrice),
     salePrice: roundCurrency(salePrice),
     surplus: roundCurrency(surplus),
     surplusPercent: floorPrice > 0 ? roundCurrency((surplus / floorPrice) * 100) : 0,
     isBelowFloor: salePrice < floorPrice,
-    requiresProjectQuote,
-    urgencySurcharge: roundCurrency(urgencySurcharge),
-    derived: effective.derived,
+    isBelowRecommended: salePrice < recommendedPrice,
+    exceedsMaximumDiscount,
+    derived,
   };
 }
 

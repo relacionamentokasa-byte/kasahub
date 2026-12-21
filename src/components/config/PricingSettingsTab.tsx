@@ -4,25 +4,38 @@ import { Calculator, Loader2, RotateCcw, Save, ShieldCheck } from "lucide-react"
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { MonthlyPricingFields } from "./MonthlyPricingFields";
 import { toast } from "sonner";
 import {
   DEFAULT_PRICING_PARAMETERS,
   type PricingParameters,
-  type PricingSize,
 } from "@/lib/pricing/pricing-engine";
 import {
+  fetchAnnualAverageRevenue,
   fetchPricingParameters,
+  fetchRecurringFixedCosts,
   savePricingParameters,
   validatePricingParameters,
 } from "@/lib/pricing/pricing-api";
 
 const numberValue = (value: string) => Number(value) || 0;
-const sizes: PricingSize[] = ["P", "M", "G", "GG"];
 
 export function PricingSettingsTab({ canEdit }: { canEdit: boolean }) {
   const qc = useQueryClient();
-  const { data: loaded, isLoading, error: loadError } = useQuery({
+  const [referenceMonth, setReferenceMonth] = useState(() => {
+    const now = new Date();
+    return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}`;
+  });
+  const referenceYear = new Date().getFullYear();
+  const annualAverageRevenue = useQuery({
+    queryKey: ["pricing-annual-average-revenue", referenceYear],
+    queryFn: () => fetchAnnualAverageRevenue(referenceYear),
+  });
+  const recurringCosts = useQuery({
+    queryKey: ["pricing-recurring-costs", referenceMonth],
+    queryFn: () => fetchRecurringFixedCosts(referenceMonth),
+    enabled: /^\d{4}-(0[1-9]|1[0-2])$/.test(referenceMonth),
+  });
+  const { data: loaded, isLoading } = useQuery({
     queryKey: ["pricing-parameters"],
     queryFn: fetchPricingParameters,
   });
@@ -52,8 +65,6 @@ export function PricingSettingsTab({ canEdit }: { canEdit: boolean }) {
 
   if (isLoading) return <div className="text-sm text-muted-foreground">Carregando parâmetros...</div>;
 
-  if (loadError) return <div role="alert" className="text-sm text-destructive">Não foi possível carregar os parâmetros. <Button variant="outline" onClick={() => qc.invalidateQueries({ queryKey: ["pricing-parameters"] })}>Tentar novamente</Button></div>;
-
   return (
     <div className="space-y-6">
       <div className="rounded-lg border border-border/60 bg-card p-4 flex items-start gap-3">
@@ -72,33 +83,47 @@ export function PricingSettingsTab({ canEdit }: { canEdit: boolean }) {
         </div>
       )}
 
-      <MonthlyPricingFields form={form} disabled={!canEdit || mutation.isPending} onChange={set} />
-
       <section className="rounded-lg border border-border/60 bg-card p-4 space-y-4">
-        <h3 className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">Economia da operação</h3>
+        <div>
+          <h3 className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">Custos e premissas financeiras</h3>
+          <p className="text-[11px] text-muted-foreground mt-1">Use os valores reais da operação. Impostos e taxas são premissas configuráveis e devem ser validados com a contabilidade.</p>
+        </div>
+        <div className="rounded-md border border-border/60 p-3 space-y-2">
+          <Label htmlFor="pricing-cost-month" className="text-xs">Despesas recorrentes do financeiro — mês de vencimento</Label>
+          <div className="flex flex-wrap items-center gap-3">
+            <Input id="pricing-cost-month" type="month" value={referenceMonth} onChange={(event) => setReferenceMonth(event.target.value)} className="h-8 w-44 text-xs" />
+            {recurringCosts.isFetching ? <span className="text-xs">Consultando financeiro...</span> : recurringCosts.isError ? (
+              <span role="alert" className="text-xs text-destructive">Não foi possível consultar as despesas. <button type="button" className="underline" onClick={() => recurringCosts.refetch()}>Tentar novamente</button></span>
+            ) : recurringCosts.data !== undefined && (
+              <span className="text-xs">Total: {recurringCosts.data.toLocaleString("pt-BR", { style: "currency", currency: "BRL" })}</span>
+            )}
+            <Button type="button" variant="outline" size="sm" disabled={!canEdit || recurringCosts.isFetching || recurringCosts.isError || recurringCosts.data === undefined || !referenceMonth} onClick={() => set("fixedMonthlyCosts", recurringCosts.data!)}>Usar nos custos fixos</Button>
+          </div>
+          <p className="text-[11px] text-muted-foreground">Considera despesas recorrentes operacionais do mês, sem canceladas, investimentos, distribuições ou pró-labore. O valor só será gravado ao salvar os parâmetros; não há sincronização automática.</p>
+        </div>
         <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-3">
           {([
             ["baseRevenue", "Faturamento base (R$)"],
             ["totalProLabore", "Pró-labore total (R$)"],
-            ["structureCost", "Estrutura (R$)"],
-            ["profitPercent", "Lucro (%)"],
-            ["billableTimePercent", "Tempo cobrável (%)"],
-            ["billableDays", "Dias vendáveis"],
-            ["dayRate", "Valor do dia (R$)"],
-            ["urgencyPercent", "Urgência até 48h (%)"],
-            ["maxFreelanceDays", "Limite avulso (dias)"],
+            ["fixedMonthlyCosts", "Custos fixos mensais (R$)"],
+            ["variableMonthlyCosts", "Custos variáveis mensais (R$)"],
+            ["internalHourlyCost", "Custo interno por hora (R$)"],
+            ["taxPercent", "Impostos/taxas (%)"],
+            ["commissionPercent", "Comissão (%)"],
+            ["profitPercent", "Margem desejada (%)"],
+            ["maxDiscountPercent", "Desconto máximo (%)"],
           ] as const).map(([key, label]) => (
             <div key={key} className="space-y-1">
               <Label className="text-xs">{label}</Label>
-              <Input
-                disabled={!canEdit || mutation.isPending}
-                type="number"
-                min="0"
-                step="0.01"
-                value={form[key] as number}
-                onChange={(event) => set(key, numberValue(event.target.value) as PricingParameters[typeof key])}
-                className="h-8 text-xs"
-              />
+              <Input disabled={!canEdit} type="number" min="0" step="0.01" value={form[key] as number} onChange={(event) => set(key, numberValue(event.target.value) as PricingParameters[typeof key])} className="h-8 text-xs" />
+              {key === "baseRevenue" && (
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-[10px] text-muted-foreground">Média mensal de receitas pagas em {referenceYear}</span>
+                  <Button type="button" variant="link" size="sm" className="h-auto p-0 text-[10px]" disabled={!canEdit || annualAverageRevenue.isFetching || annualAverageRevenue.isError || annualAverageRevenue.data === undefined} onClick={() => set("baseRevenue", annualAverageRevenue.data!)}>
+                    {annualAverageRevenue.isFetching ? "Calculando..." : "Usar média do ano"}
+                  </Button>
+                </div>
+              )}
             </div>
           ))}
         </div>
@@ -106,46 +131,31 @@ export function PricingSettingsTab({ canEdit }: { canEdit: boolean }) {
 
       <section className="rounded-lg border border-border/60 bg-card p-4 space-y-4">
         <div>
-          <h3 className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">Tamanhos da equipe</h3>
-          <p className="text-[11px] text-muted-foreground mt-1">Os valores P, M, G e GG são o piso padrão de serviços da equipe.</p>
+          <h3 className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">Equipe e capacidade produtiva</h3>
+          <p className="text-[11px] text-muted-foreground mt-1">Esses valores ajudam a estimar a capacidade disponível e o custo de cada hora produtiva.</p>
         </div>
-        <div className="grid sm:grid-cols-2 lg:grid-cols-4 gap-3">
-          {sizes.map((size) => (
-            <div key={size} className="rounded-md border border-border/60 p-3 space-y-2">
-              <span className="font-semibold text-sm">{size}</span>
-              <div className="space-y-1">
-                <Label className="text-[11px]">Dias</Label>
-                <Input disabled={!canEdit || mutation.isPending} type="number" min="0" step="0.5" value={form.sizes[size].days} onChange={(event) => set("sizes", { ...form.sizes, [size]: { ...form.sizes[size], days: numberValue(event.target.value) } })} className="h-8 text-xs" />
-              </div>
-              <div className="space-y-1">
-                <Label className="text-[11px]">Preço padrão (R$)</Label>
-                <Input disabled={!canEdit || mutation.isPending} type="number" min="0" step="0.01" value={form.sizes[size].defaultPrice} onChange={(event) => set("sizes", { ...form.sizes, [size]: { ...form.sizes[size], defaultPrice: numberValue(event.target.value) } })} className="h-8 text-xs" />
-              </div>
+        <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-3">
+          {([
+            ["teamMembers", "Pessoas na equipe"],
+            ["workdayHours", "Horas por dia de trabalho"],
+            ["referenceWorkdays", "Dias de referência por mês"],
+            ["productiveTimePercent", "Tempo produtivo (%)"],
+            ["productiveHoursPerMember", "Horas produtivas por pessoa"],
+          ] as const).map(([key, label]) => (
+            <div key={key} className="space-y-1">
+              <Label className="text-xs">{label}</Label>
+              <Input disabled={!canEdit} type="number" min="0" step="0.01" value={form[key] as number} onChange={(event) => set(key, numberValue(event.target.value) as PricingParameters[typeof key])} className="h-8 text-xs" />
             </div>
           ))}
         </div>
-      </section>
-
-      <section className="rounded-lg border border-border/60 bg-card p-4 space-y-4">
-        <div>
-          <h3 className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">Multiplicadores</h3>
-          <p className="text-[11px] text-muted-foreground mt-1">Deixe em branco ou zero para usar o multiplicador derivado da estrutura econômica.</p>
-        </div>
-        <div className="grid sm:grid-cols-2 gap-3">
-          <div className="space-y-1">
-            <Label className="text-xs">Terceiro integral (opcional)</Label>
-            <Input disabled={!canEdit || mutation.isPending} type="number" min="0" step="0.01" value={form.thirdPartyMultiplier ?? ""} onChange={(event) => set("thirdPartyMultiplier", event.target.value ? numberValue(event.target.value) : null)} className="h-8 text-xs" placeholder="Derivado" />
-          </div>
-          <div className="space-y-1">
-            <Label className="text-xs">Terceiro misto</Label>
-            <Input disabled={!canEdit || mutation.isPending} type="number" min="0" step="0.01" value={form.mixedThirdPartyMultiplier ?? ""} onChange={(event) => set("mixedThirdPartyMultiplier", event.target.value ? numberValue(event.target.value) : null)} className="h-8 text-xs" />
-          </div>
+        <div className="rounded-md bg-muted/30 px-3 py-2 text-xs text-muted-foreground">
+          Capacidade produtiva mensal calculada: <strong className="text-foreground">{(form.teamMembers * form.workdayHours * form.referenceWorkdays * form.productiveTimePercent / 100).toLocaleString("pt-BR", { maximumFractionDigits: 2 })} horas</strong>
         </div>
       </section>
 
       {canEdit && (
         <div className="flex flex-wrap justify-end gap-2">
-          <Button type="button" variant="outline" size="sm" onClick={() => setForm(DEFAULT_PRICING_PARAMETERS)} disabled={mutation.isPending} className="gap-1.5">
+          <Button type="button" variant="outline" size="sm" onClick={() => setForm(DEFAULT_PRICING_PARAMETERS)} className="gap-1.5">
             <RotateCcw className="size-3.5" /> Restaurar padrão
           </Button>
           <Button type="button" size="sm" onClick={() => mutation.mutate()} disabled={mutation.isPending} className="gap-1.5">

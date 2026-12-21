@@ -5,6 +5,7 @@ import {
   ArrowRight,
   CalendarDays,
   Check,
+  MoveRight,
   Compass,
   Trash2,
   LayoutGrid,
@@ -17,6 +18,14 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
 import { ClientStrategicMap } from "@/components/clients/ClientStrategicMap";
 import { StorageImage } from "@/components/ui/storage-image";
 import { fetchClients, fetchProjects } from "@/lib/ops-api";
@@ -149,6 +158,8 @@ export function StrategicMapWorkspace({ clientId, onClientChange }: WorkspacePro
   const [draggingRowId, setDraggingRowId] = useState<string | null>(null);
   const [draggingCard, setDraggingCard] = useState<{ executionId: string; calendarId: string; fromNodeId: string } | null>(null);
   const [cardDropTarget, setCardDropTarget] = useState<string | null>(null);
+  const [migrationTarget, setMigrationTarget] = useState<{ executionId: string; projectName: string; sourceNodeId: string; sourceMonth: string } | null>(null);
+  const [migrationDestination, setMigrationDestination] = useState("");
 
   const focusMonthlyAction = (nodeId: string, planningMonth: string) => {
     setMonthlyFocus({ nodeId, planningMonth });
@@ -274,6 +285,45 @@ export function StrategicMapWorkspace({ clientId, onClientChange }: WorkspacePro
     } catch (error) {
       setRowOrder(snapshot);
       toast.error(error instanceof Error ? error.message : "Não foi possível reordenar as ações");
+    }
+  };
+
+  const openMigrationDialog = (item: { execution: StrategicActionJob; projectName: string }, sourceNodeId: string, sourceMonth: string) => {
+    setMigrationTarget({ executionId: item.execution.id, projectName: item.projectName, sourceNodeId, sourceMonth });
+    setMigrationDestination("");
+  };
+
+  const migrateExecution = async () => {
+    if (!clientId || !migrationTarget || !migrationDestination) return;
+    const separatorIndex = migrationDestination.indexOf(":");
+    const targetNodeId = migrationDestination.slice(0, separatorIndex);
+    const targetPlanningMonth = migrationDestination.slice(separatorIndex + 1);
+    if (!targetNodeId || !targetPlanningMonth) return;
+    if (targetNodeId === migrationTarget.sourceNodeId && targetPlanningMonth === migrationTarget.sourceMonth) {
+      toast.error("Escolha uma campanha e mês diferentes da origem.");
+      return;
+    }
+    const targetCalendarId = calendars.find((calendar) => calendar.strategic_node_id === targetNodeId)?.id;
+    if (!targetCalendarId) {
+      toast.error("Esta ação ainda não tem campanha disponível para receber o job.");
+      return;
+    }
+    try {
+      await moveStrategicActionExecution({
+        executionId: migrationTarget.executionId,
+        targetNodeId,
+        targetPlanningMonth,
+        targetCalendarId,
+      });
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: strategicMapQueryKey(clientId) }),
+        queryClient.invalidateQueries({ queryKey: ["strategic-jobs", clientId] }),
+      ]);
+      setMigrationTarget(null);
+      setMigrationDestination("");
+      toast.success("Job migrado com sucesso");
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "Não foi possível migrar o job");
     }
   };
 
@@ -406,7 +456,7 @@ export function StrategicMapWorkspace({ clientId, onClientChange }: WorkspacePro
             <div className="space-y-3">
               {scheduledActions.length ? orderedScheduledActions.map((node) => <div key={node.id} onDragOver={(event) => { if (draggingRowId && draggingRowId !== node.id) { event.preventDefault(); event.stopPropagation(); } }} onDrop={(event) => { event.preventDefault(); event.stopPropagation(); if (!draggingRowId || draggingRowId === node.id) { setDraggingRowId(null); return; } const ids = orderedScheduledActions.map((item) => item.id); const from = ids.indexOf(draggingRowId); const to = ids.indexOf(node.id); if (from < 0 || to < 0) { setDraggingRowId(null); return; } ids.splice(to, 0, ids.splice(from, 1)[0]); setDraggingRowId(null); void commitRowOrder(ids); }} className={cn("grid grid-cols-[260px_repeat(12,minmax(150px,1fr))] gap-x-2 rounded-xl border border-border/50 bg-muted/[0.12] p-2", draggingRowId === node.id && "opacity-60")}>
                 <div draggable onDragStart={(event) => { event.stopPropagation(); event.dataTransfer.setData("application/x-strategic-row", node.id); event.dataTransfer.effectAllowed = "move"; setDraggingRowId(node.id); }} onDragEnd={() => setDraggingRowId(null)} title="Arraste para reordenar as ações" className="flex min-w-0 cursor-grab flex-col justify-center px-2 active:cursor-grabbing"><span className="mb-1 flex items-center gap-1.5 text-[8px] font-mono-kasa uppercase tracking-[0.14em] text-teal-700 dark:text-teal-300"><span className="size-1.5 rounded-full bg-teal-500" /> Movimento estratégico</span><p className="break-words text-[13px] font-semibold leading-snug text-foreground">{node.title}</p><p className="mt-1 text-[9px] text-muted-foreground">{formatPlanningRange(node)}</p></div>
-                {Array.from({ length: 12 }, (_, index) => { const planningMonth = `${year}-${String(index + 1).padStart(2, "0")}`; const inRange = planningMonths(node).includes(planningMonth); const execution = actionExecution(node, planningMonth, (jobsQuery.data ?? []) as StrategicJob[], (projectsQuery.data ?? []) as Array<{ id: string; name: string }>, calendars, actionJobs); const isFocused = monthlyFocus?.nodeId === node.id && monthlyFocus.planningMonth === planningMonth; const cardTargetKey = `${node.id}:${planningMonth}`; const isCardTarget = Boolean(draggingCard) && inRange; const isCardHover = cardDropTarget === cardTargetKey; return <div key={planningMonth} onDragOver={(event) => { if (!isCardTarget) return; event.preventDefault(); event.stopPropagation(); event.dataTransfer.dropEffect = "move"; setCardDropTarget(cardTargetKey); }} onDragLeave={() => { if (cardDropTarget === cardTargetKey) setCardDropTarget(null); }} onDrop={(event) => { event.preventDefault(); event.stopPropagation(); setCardDropTarget(null); if (!draggingCard) return; const payload = draggingCard; setDraggingCard(null); void moveExecutionCard(payload, node.id, planningMonth); }} className={cn("relative flex min-h-[92px] items-stretch border-l border-border/35 px-1", inRange && "bg-teal-500/[0.035]", isCardTarget && "bg-teal-500/10", isCardHover && "ring-2 ring-inset ring-teal-500/60")}><span className={cn("absolute inset-y-1 left-0 w-px", inRange ? "bg-teal-500/45" : "bg-border/25")} />{inRange ? <div role="button" tabIndex={0} onClick={() => focusMonthlyAction(node.id, planningMonth)} onKeyDown={(event) => { if (event.key === "Enter" || event.key === " ") { event.preventDefault(); focusMonthlyAction(node.id, planningMonth); } }} className={cn("group relative z-[1] flex w-full min-w-0 flex-col items-stretch gap-1 rounded-lg p-1 text-left transition-colors hover:bg-teal-500/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary", isFocused && "bg-primary/10 ring-2 ring-primary/40")}><div className="flex min-h-7 items-center justify-between gap-1 px-1"><span className={cn("flex size-6 shrink-0 items-center justify-center rounded-full border-2 bg-background text-[8px] font-bold", execution.detail ? execution.status === "Concluído" ? "border-emerald-500 text-emerald-600" : execution.status === "Em andamento" ? "border-amber-500 text-amber-600" : "border-teal-500 text-teal-600" : "border-dashed border-muted-foreground/40 text-muted-foreground/50")}>{execution.detail ? <Check className="size-3" /> : <span>·</span>}</span><span className="text-[8px] font-mono-kasa text-muted-foreground">{execution.items.length ? `${execution.items.length} ${execution.items.length === 1 ? "campanha" : "campanhas"}` : "Novo"}</span></div>{execution.detail ? <div className="flex w-full min-w-0 flex-col gap-1">{execution.items.map((item, itemIndex) => { const cardCalendarId = item.calendar?.id ?? item.execution.calendar_id; const canDragCard = !item.execution.id.startsWith("legacy-") && Boolean(cardCalendarId); return <div key={`${item.execution.id}-${itemIndex}`} draggable={canDragCard} title={canDragCard ? "Arraste para mover a campanha para outro mês" : undefined} onDragStart={(event) => { if (!canDragCard) return; event.stopPropagation(); event.dataTransfer.setData("application/x-strategic-card", item.execution.id); event.dataTransfer.effectAllowed = "move"; setDraggingCard({ executionId: item.execution.id, calendarId: cardCalendarId!, fromNodeId: node.id }); }} onDragEnd={() => { setDraggingCard(null); setCardDropTarget(null); }} className={cn("block min-w-0 rounded-md border border-border/70 bg-background/90 px-1.5 py-1.5 shadow-sm", canDragCard && "cursor-grab active:cursor-grabbing")}><div className="flex items-start justify-between gap-1"><div className="min-w-0"><span className="block break-words text-[9px] font-semibold leading-tight text-foreground">{item.projectName}</span><span className={cn("mt-1 block text-[8px] leading-tight", item.status === "Concluído" ? "text-emerald-700 dark:text-emerald-300" : item.status === "Em andamento" ? "text-amber-700 dark:text-amber-300" : "text-muted-foreground")}>{item.deliveryCount} {item.deliveryCount === 1 ? "entrega" : "entregas"}</span></div>{!item.execution.id.startsWith("legacy-") && <button type="button" aria-label={`Remover ${item.projectName} deste mês`} title="Remover deste mês" onClick={(event) => { event.stopPropagation(); void removeMonthlyExecution(item.execution.id, item.projectName); }} className="flex size-6 shrink-0 items-center justify-center rounded-md border border-destructive/20 bg-destructive/5 text-destructive/70 transition-colors hover:bg-destructive/15 hover:text-destructive focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-destructive"><Trash2 className="size-3" /></button>}</div></div>; })}</div> : <span className="flex min-h-14 items-center justify-center rounded-md border border-dashed border-border/70 bg-background/50 px-1.5 text-center text-[9px] leading-tight text-muted-foreground">{actionCalendarCount(node, planningMonth, actionJobs) ? "Adicionar execução" : "Adicionar job"}</span>}</div> : <span className="m-auto size-1 rounded-full bg-border/50" />}</div>; })}
+                {Array.from({ length: 12 }, (_, index) => { const planningMonth = `${year}-${String(index + 1).padStart(2, "0")}`; const inRange = planningMonths(node).includes(planningMonth); const execution = actionExecution(node, planningMonth, (jobsQuery.data ?? []) as StrategicJob[], (projectsQuery.data ?? []) as Array<{ id: string; name: string }>, calendars, actionJobs); const isFocused = monthlyFocus?.nodeId === node.id && monthlyFocus.planningMonth === planningMonth; const cardTargetKey = `${node.id}:${planningMonth}`; const isCardTarget = Boolean(draggingCard) && inRange; const isCardHover = cardDropTarget === cardTargetKey; return <div key={planningMonth} onDragOver={(event) => { if (!isCardTarget) return; event.preventDefault(); event.stopPropagation(); event.dataTransfer.dropEffect = "move"; setCardDropTarget(cardTargetKey); }} onDragLeave={() => { if (cardDropTarget === cardTargetKey) setCardDropTarget(null); }} onDrop={(event) => { event.preventDefault(); event.stopPropagation(); setCardDropTarget(null); if (!draggingCard) return; const payload = draggingCard; setDraggingCard(null); void moveExecutionCard(payload, node.id, planningMonth); }} className={cn("relative flex min-h-[92px] items-stretch border-l border-border/35 px-1", inRange && "bg-teal-500/[0.035]", isCardTarget && "bg-teal-500/10", isCardHover && "ring-2 ring-inset ring-teal-500/60")}><span className={cn("absolute inset-y-1 left-0 w-px", inRange ? "bg-teal-500/45" : "bg-border/25")} />{inRange ? <div role="button" tabIndex={0} onClick={() => focusMonthlyAction(node.id, planningMonth)} onKeyDown={(event) => { if (event.key === "Enter" || event.key === " ") { event.preventDefault(); focusMonthlyAction(node.id, planningMonth); } }} className={cn("group relative z-[1] flex w-full min-w-0 flex-col items-stretch gap-1 rounded-lg p-1 text-left transition-colors hover:bg-teal-500/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary", isFocused && "bg-primary/10 ring-2 ring-primary/40")}><div className="flex min-h-7 items-center justify-between gap-1 px-1"><span className={cn("flex size-6 shrink-0 items-center justify-center rounded-full border-2 bg-background text-[8px] font-bold", execution.detail ? execution.status === "Concluído" ? "border-emerald-500 text-emerald-600" : execution.status === "Em andamento" ? "border-amber-500 text-amber-600" : "border-teal-500 text-teal-600" : "border-dashed border-muted-foreground/40 text-muted-foreground/50")}>{execution.detail ? <Check className="size-3" /> : <span>·</span>}</span><span className="text-[8px] font-mono-kasa text-muted-foreground">{execution.items.length ? `${execution.items.length} ${execution.items.length === 1 ? "campanha" : "campanhas"}` : "Novo"}</span></div>{execution.detail ? <div className="flex w-full min-w-0 flex-col gap-1">{execution.items.map((item, itemIndex) => { const cardCalendarId = item.calendar?.id ?? item.execution.calendar_id; const canDragCard = !item.execution.id.startsWith("legacy-") && Boolean(cardCalendarId); return <div key={`${item.execution.id}-${itemIndex}`} draggable={canDragCard} title={canDragCard ? "Arraste para mover a campanha para outro mês" : undefined} onDragStart={(event) => { if (!canDragCard) return; event.stopPropagation(); event.dataTransfer.setData("application/x-strategic-card", item.execution.id); event.dataTransfer.effectAllowed = "move"; setDraggingCard({ executionId: item.execution.id, calendarId: cardCalendarId!, fromNodeId: node.id }); }} onDragEnd={() => { setDraggingCard(null); setCardDropTarget(null); }} className={cn("block min-w-0 rounded-md border border-border/70 bg-background/90 px-1.5 py-1.5 shadow-sm", canDragCard && "cursor-grab active:cursor-grabbing")}><div className="flex items-start justify-between gap-1"><div className="min-w-0"><span className="block break-words text-[9px] font-semibold leading-tight text-foreground">{item.projectName}</span><span className={cn("mt-1 block text-[8px] leading-tight", item.status === "Concluído" ? "text-emerald-700 dark:text-emerald-300" : item.status === "Em andamento" ? "text-amber-700 dark:text-amber-300" : "text-muted-foreground")}>{item.deliveryCount} {item.deliveryCount === 1 ? "entrega" : "entregas"}</span></div>{!item.execution.id.startsWith("legacy-") && <div className="flex shrink-0 items-center gap-1"><button type="button" aria-label={`Migrar ${item.projectName}`} title="Migrar para outra campanha e mês" onClick={(event) => { event.stopPropagation(); openMigrationDialog(item, node.id, planningMonth); }} className="flex size-6 items-center justify-center rounded-md border border-primary/20 bg-primary/5 text-primary/70 transition-colors hover:bg-primary/15 hover:text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"><MoveRight className="size-3" /></button><button type="button" aria-label={`Remover ${item.projectName} deste mês`} title="Remover deste mês" onClick={(event) => { event.stopPropagation(); void removeMonthlyExecution(item.execution.id, item.projectName); }} className="flex size-6 items-center justify-center rounded-md border border-destructive/20 bg-destructive/5 text-destructive/70 transition-colors hover:bg-destructive/15 hover:text-destructive focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-destructive"><Trash2 className="size-3" /></button></div>}</div></div>; })}</div> : <span className="flex min-h-14 items-center justify-center rounded-md border border-dashed border-border/70 bg-background/50 px-1.5 text-center text-[9px] leading-tight text-muted-foreground">{actionCalendarCount(node, planningMonth, actionJobs) ? "Adicionar execução" : "Adicionar job"}</span>}</div> : <span className="m-auto size-1 rounded-full bg-border/50" />}</div>; })}
               </div>) : <div className="rounded-xl border border-dashed border-border/60 px-4 py-8 text-center text-xs text-muted-foreground">Nenhuma ação com período definido ainda. Use o mapa para criar o primeiro movimento.</div>}
             </div>
           </div>
@@ -415,6 +465,28 @@ export function StrategicMapWorkspace({ clientId, onClientChange }: WorkspacePro
       </section>
 
       <section id="strategic-map-editor" className="rounded-xl border border-border/70 bg-muted/10 p-3 sm:p-5"><div className="mb-3 flex items-center justify-between"><div><p className="text-[10px] font-mono-kasa uppercase tracking-[0.15em] text-primary">Pensar e conectar</p><h2 className="font-display text-xl font-semibold">Mapa do cliente</h2></div><Badge variant="outline">{nodes.length} elementos</Badge></div><ClientStrategicMap clientId={clientId} clientName={clientLabel(selectedClient)} projects={(projectsQuery.data ?? []) as any} jobs={(jobsQuery.data ?? []) as any} showPlanningGrid={false} monthlyFocus={monthlyFocus} onMonthlyFocusHandled={clearMonthlyFocus} /></section>
+      <Dialog open={Boolean(migrationTarget)} onOpenChange={(open) => { if (!open) { setMigrationTarget(null); setMigrationDestination(""); } }}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Migrar job</DialogTitle>
+            <DialogDescription>Escolha outra campanha e mês. O job e suas entregas serão preservados.</DialogDescription>
+          </DialogHeader>
+          <div className="space-y-3">
+            <p className="text-sm font-medium text-foreground">{migrationTarget?.projectName}</p>
+            <label className="space-y-1.5 text-sm font-medium" htmlFor="strategic-migration-destination">
+              <span>Destino</span>
+              <select id="strategic-migration-destination" value={migrationDestination} onChange={(event) => setMigrationDestination(event.target.value)} className="flex h-10 w-full rounded-md border border-input bg-background px-3 py-2 text-sm outline-none focus:border-primary focus:ring-2 focus:ring-primary/20">
+                <option value="">Selecione a campanha e o mês</option>
+                {scheduledActions.flatMap((optionNode) => planningMonths(optionNode).map((optionMonth) => ({ optionNode, optionMonth }))).filter(({ optionNode, optionMonth }) => !(optionNode.id === migrationTarget?.sourceNodeId && optionMonth === migrationTarget?.sourceMonth)).map(({ optionNode, optionMonth }) => <option key={`${optionNode.id}:${optionMonth}`} value={`${optionNode.id}:${optionMonth}`}>{optionNode.title} · {new Date(`${optionMonth}-01T12:00:00`).toLocaleDateString("pt-BR", { month: "long", year: "numeric" })}</option>)}
+              </select>
+            </label>
+          </div>
+          <DialogFooter>
+            <Button type="button" variant="outline" onClick={() => { setMigrationTarget(null); setMigrationDestination(""); }}>Cancelar</Button>
+            <Button type="button" disabled={!migrationDestination} onClick={() => void migrateExecution()}>Migrar job</Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
     </div>
   );
 }

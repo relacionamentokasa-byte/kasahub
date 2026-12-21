@@ -1,4 +1,5 @@
 import { useMemo } from "react";
+import type { Service } from "@/lib/services-api";
 import { AlertTriangle, Plus, Trash2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -12,18 +13,27 @@ import {
   type PricingParameters,
   type PricingResult,
   type PricingServiceType,
-  type PricingSize,
 } from "@/lib/pricing/pricing-engine";
 
 export type PricingLine = PricingInput & {
   id: string;
   title: string;
+  serviceId?: string;
+  estimatedHours?: number;
+  standardDirectCost?: number;
+  thirdPartyCost?: number;
+  travelCost?: number;
+  externalProductionCost?: number;
+  mealsCost?: number;
+  otherDirectCost?: number;
+  recommendedPrice?: number;
   recurrence: "monthly" | "one_time";
 };
 
 interface Props {
   parameters: PricingParameters;
   lines: PricingLine[];
+  services?: Service[];
   onChange: (lines: PricingLine[]) => void;
   readOnly?: boolean;
 }
@@ -42,11 +52,9 @@ function emptyLine(): PricingLine {
     id: crypto.randomUUID(),
     title: "Novo serviço",
     serviceType: "team",
-    size: "M",
-    days: 1,
+    quantity: 1,
+    discountPercent: 0,
     thirdPartyCost: 0,
-    clientCount: 1,
-    urgent: false,
     salePrice: 0,
     recurrence: "one_time",
   };
@@ -56,14 +64,19 @@ function getResult(line: PricingLine, parameters: PricingParameters): PricingRes
   return calculatePricing(line, parameters);
 }
 
-export function ProposalPricingSimulator({ parameters, lines, onChange, readOnly = false }: Props) {
+export function ProposalPricingSimulator({ parameters, lines, services = [], onChange, readOnly = false }: Props) {
   const results = useMemo(() => lines.map((line) => getResult(line, parameters)), [lines, parameters]);
   const totals = useMemo(() => ({
-    floor: results.reduce((sum, result) => sum + result.floorPrice, 0),
-    sale: results.reduce((sum, result) => sum + result.salePrice, 0),
-    surplus: results.reduce((sum, result) => sum + result.surplus, 0),
-  }), [results]);
-  const hasBelowFloor = results.some((result) => result.isBelowFloor);
+    floor: results.reduce((sum, result, index) => sum + result.floorPrice * Math.max(Number(lines[index].quantity || 1), 1), 0),
+    sale: results.reduce((sum, result, index) => sum + result.salePrice * Math.max(Number(lines[index].quantity || 1), 1), 0),
+    surplus: results.reduce((sum, result, index) => sum + result.surplus * Math.max(Number(lines[index].quantity || 1), 1), 0),
+    scenarios: results[0]?.scenarios.map((scenario, scenarioIndex) => ({
+      ...scenario,
+      price: results.reduce((sum, result, index) => sum + result.scenarios[scenarioIndex].price * Math.max(Number(lines[index].quantity || 1), 1), 0),
+      profit: results.reduce((sum, result, index) => sum + result.scenarios[scenarioIndex].profit * Math.max(Number(lines[index].quantity || 1), 1), 0),
+    })) ?? [],
+  }), [results, lines]);
+  const hasBelowFloor = results.some((result) => result.isBelowFloor || result.exceedsMaximumDiscount);
 
   const patchLine = (id: string, patch: Partial<PricingLine>) => {
     onChange(lines.map((line) => line.id === id ? { ...line, ...patch } : line));
@@ -71,11 +84,7 @@ export function ProposalPricingSimulator({ parameters, lines, onChange, readOnly
 
   return (
     <div className="space-y-4">
-      <div className="flex items-center justify-between gap-3">
-        <div>
-          <Label className="text-xs font-semibold">Simulador de preço</Label>
-          <p className="text-[11px] text-muted-foreground mt-0.5">O piso é calculado pelos parâmetros econômicos atuais.</p>
-        </div>
+      <div className="flex items-center justify-end gap-3">
         {!readOnly && (
           <Button type="button" variant="outline" size="sm" className="h-8 text-xs gap-1.5" onClick={() => onChange([...lines, emptyLine()])}>
             <Plus className="size-3.5" /> Adicionar serviço
@@ -96,7 +105,41 @@ export function ProposalPricingSimulator({ parameters, lines, onChange, readOnly
             <div className="flex items-start justify-between gap-2">
               <div className="flex-1 space-y-1">
                 <Label className="text-[10px] uppercase text-muted-foreground">Serviço {index + 1}</Label>
-                <Input disabled={readOnly} value={line.title} onChange={(event) => patchLine(line.id, { title: event.target.value })} className="h-8 text-xs bg-card" />
+                {services.length > 0 ? (
+                  <Select
+                    disabled={readOnly}
+                    value={line.serviceId || "custom"}
+                    onValueChange={(value) => {
+                      if (value === "custom") {
+                        patchLine(line.id, { serviceId: undefined });
+                        return;
+                      }
+                      const service = services.find((item) => item.id === value);
+                      if (!service) return;
+                      patchLine(line.id, {
+                        serviceId: service.id,
+                        title: service.name,
+                        estimatedHours: Number(service.estimated_hours || 0),
+                        standardDirectCost: Number(service.standard_direct_cost || 0),
+                        recommendedPrice: Number(service.recommended_price || 0),
+                        serviceType: (service.service_type || "team") as PricingServiceType,
+                        recurrence: (service.billing_recurrence || "one_time") as "monthly" | "one_time",
+                        thirdPartyCost: 0,
+                        salePrice: Number(service.current_practiced_price || service.recommended_price || 0),
+                      });
+                    }}
+                  >
+                    <SelectTrigger className="h-8 text-xs bg-card"><SelectValue placeholder="Selecione um serviço" /></SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="custom" className="text-xs">Serviço personalizado</SelectItem>
+                      {services.map((service) => (
+                        <SelectItem key={service.id} value={service.id} className="text-xs">{service.name}</SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                ) : (
+                  <Input disabled={readOnly} value={line.title} onChange={(event) => patchLine(line.id, { title: event.target.value })} className="h-8 text-xs bg-card" />
+                )}
               </div>
               {!readOnly && (
                 <Button type="button" variant="ghost" size="icon" className="h-8 w-8 text-muted-foreground hover:text-destructive" onClick={() => onChange(lines.filter((item) => item.id !== line.id))}>
@@ -114,48 +157,89 @@ export function ProposalPricingSimulator({ parameters, lines, onChange, readOnly
                 </Select>
               </div>
 
-              {(line.serviceType === "team" || line.serviceType === "mixed") && (
-                <div className="space-y-1">
-                  <Label className="text-[10px] text-muted-foreground">Tamanho / dias</Label>
-                  {line.serviceType === "team" ? (
-                    <Select disabled={readOnly} value={line.size || "M"} onValueChange={(value: PricingSize) => patchLine(line.id, { size: value, days: parameters.sizes[value].days })}>
-                      <SelectTrigger className="h-8 text-xs bg-card"><SelectValue /></SelectTrigger>
-                      <SelectContent>{(["P", "M", "G", "GG"] as PricingSize[]).map((size) => <SelectItem key={size} value={size} className="text-xs">{size} · {parameters.sizes[size].days} dias</SelectItem>)}</SelectContent>
-                    </Select>
-                  ) : (
-                    <Input disabled={readOnly} type="number" min="0" step="0.5" value={line.days ?? ""} onChange={(event) => patchLine(line.id, { days: Number(event.target.value) || 0 })} className="h-8 text-xs bg-card" />
-                  )}
-                </div>
-              )}
+              <div className="space-y-1">
+                <Label className="text-[10px] text-muted-foreground">Horas estimadas</Label>
+                <Input
+                  disabled={readOnly}
+                  type="number"
+                  min="0"
+                  step="0.25"
+                  value={line.estimatedHours || ""}
+                  onChange={(event) => patchLine(line.id, { estimatedHours: Math.max(Number(event.target.value) || 0, 0) })}
+                  className="h-8 text-xs bg-card"
+                />
+              </div>
 
-              {(line.serviceType === "third_party" || line.serviceType === "mixed") && (
-                <div className="space-y-1">
-                  <Label className="text-[10px] text-muted-foreground">Custo do terceiro</Label>
-                  <Input disabled={readOnly} type="number" min="0" step="0.01" value={line.thirdPartyCost || ""} onChange={(event) => patchLine(line.id, { thirdPartyCost: Number(event.target.value) || 0 })} className="h-8 text-xs bg-card" />
+              <div className="col-span-2 md:col-span-4 space-y-1">
+                <Label className="text-[10px] text-muted-foreground">Custos diretos adicionais</Label>
+                <div className="grid grid-cols-2 md:grid-cols-5 gap-2">
+                  {([
+                    ["thirdPartyCost", "Terceiros"],
+                    ["travelCost", "Deslocamento"],
+                    ["externalProductionCost", "Produção externa"],
+                    ["mealsCost", "Alimentação"],
+                    ["otherDirectCost", "Outros"],
+                  ] as const).map(([field, label]) => (
+                    <Input
+                      key={field}
+                      disabled={readOnly}
+                      aria-label={label}
+                      placeholder={label}
+                      type="number"
+                      min="0"
+                      step="0.01"
+                      value={line[field] || ""}
+                      onChange={(event) => patchLine(line.id, { [field]: Number(event.target.value) || 0 })}
+                      className="h-8 text-xs bg-card"
+                    />
+                  ))}
                 </div>
-              )}
-
-              {line.serviceType === "monthly" && (
-                <div className="space-y-1">
-                  <Label className="text-[10px] text-muted-foreground">Número de clientes</Label>
-                  <Input disabled={readOnly} type="number" min="1" step="1" value={line.clientCount || ""} onChange={(event) => patchLine(line.id, { clientCount: Number(event.target.value) || 0, recurrence: "monthly" })} className="h-8 text-xs bg-card" />
-                </div>
-              )}
+              </div>
 
               <div className="space-y-1">
-                <Label className="text-[10px] text-muted-foreground">Preço de venda</Label>
-                <Input disabled={readOnly} type="number" min="0" step="0.01" value={line.salePrice || ""} onChange={(event) => patchLine(line.id, { salePrice: Number(event.target.value) || 0 })} className={cn("h-8 text-xs bg-card", result.isBelowFloor && "border-destructive")} />
+                <Label className="text-[10px] text-muted-foreground">Desconto (%)</Label>
+                <Input disabled={readOnly} type="number" min="0" max="100" step="0.1" value={line.discountPercent ?? 0} onChange={(event) => patchLine(line.id, { discountPercent: Math.min(Math.max(Number(event.target.value) || 0, 0), 100) })} className={cn("h-8 text-xs bg-card", result.exceedsMaximumDiscount && "border-destructive")} />
+              </div>
+
+              <div className="space-y-1">
+                <Label className="text-[10px] text-muted-foreground">Preço unitário</Label>
+                <Input disabled={readOnly} type="number" min="0" step="0.01" value={line.salePrice || ""} onChange={(event) => patchLine(line.id, { salePrice: Number(event.target.value) || 0, discountPercent: undefined })} className={cn("h-8 text-xs bg-card", result.isBelowFloor && "border-destructive")} />
               </div>
             </div>
 
             <div className="flex flex-wrap items-center gap-2 text-[11px]">
-              <button type="button" disabled={readOnly} onClick={() => patchLine(line.id, { urgent: !line.urgent })} className={cn("rounded border px-2 py-1", line.urgent ? "border-amber-400 bg-amber-50 text-amber-800" : "border-border text-muted-foreground")}>Urgência até 48h {line.urgent ? "(+30%)" : ""}</button>
-              <span className="text-muted-foreground">Piso: <strong className="text-foreground">{money(result.floorPrice)}</strong></span>
+              <span className="text-muted-foreground">Mínimo: <strong className="text-foreground">{money(result.floorPrice)}</strong></span>
+              <span className="text-muted-foreground">Recomendado: <strong className="text-foreground">{money(result.derived.recommendedPrice)}</strong></span>
               <span className={cn(result.isBelowFloor ? "text-destructive" : "text-emerald-700")}>Sobra: <strong>{money(result.surplus)} ({result.surplusPercent.toLocaleString("pt-BR")}%)</strong></span>
             </div>
 
-            {result.requiresProjectQuote && <p className="text-[11px] text-amber-700 flex items-center gap-1"><AlertTriangle className="size-3.5" /> Mais de {parameters.maxFreelanceDays} dias: tratar como projeto com orçamento próprio.</p>}
-            {result.isBelowFloor && <p className="text-[11px] text-destructive flex items-center gap-1"><AlertTriangle className="size-3.5" /> Preço abaixo do piso operacional.</p>}
+            <div className="space-y-1.5 rounded-md border border-border/50 bg-card/70 p-2.5">
+              <p className="text-[10px] font-semibold text-muted-foreground">Comparação de cenários</p>
+              <div className="grid grid-cols-2 xl:grid-cols-4 gap-2">
+                {result.scenarios.map((scenario) => (
+                  <div key={scenario.label} className="rounded border border-border/50 bg-muted/20 px-2 py-1.5 text-[10px]">
+                    <p className="truncate text-muted-foreground" title={scenario.label}>{scenario.label}</p>
+                    <p className="mt-0.5 text-xs font-semibold text-foreground">{money(scenario.price)}</p>
+                    <p className={cn("mt-0.5", scenario.profit < 0 ? "text-destructive" : "text-emerald-700")}>
+                      Lucro {money(scenario.profit)} · {scenario.marginPercent.toLocaleString("pt-BR")}%
+                    </p>
+                  </div>
+                ))}
+              </div>
+            </div>
+
+            {(line.estimatedHours || line.standardDirectCost) ? (
+              <div className="grid grid-cols-2 md:grid-cols-4 gap-2 rounded-md bg-muted/30 px-2.5 py-2 text-[11px]">
+                <span className="text-muted-foreground">Horas: <strong className="text-foreground">{line.estimatedHours || 0}</strong></span>
+                <span className="text-muted-foreground">Mão de obra: <strong className="text-foreground">{money(result.derived.laborCost)}</strong></span>
+                <span className="text-muted-foreground">Custo direto: <strong className="text-foreground">{money(result.derived.directCost)}</strong></span>
+                <span className="text-muted-foreground">Estrutura: <strong className="text-foreground">{money(result.derived.overheadCost)}</strong></span>
+              </div>
+            ) : null}
+
+            {result.isBelowFloor && <p className="text-[11px] text-destructive flex items-center gap-1"><AlertTriangle className="size-3.5" /> Preço abaixo do mínimo operacional.</p>}
+            {!result.isBelowFloor && result.isBelowRecommended && <p className="text-[11px] text-amber-700 flex items-center gap-1"><AlertTriangle className="size-3.5" /> Preço abaixo do recomendado ({result.derived.discountPercent.toLocaleString("pt-BR")}% de desconto).</p>}
+            {result.exceedsMaximumDiscount && <p className="text-[11px] text-destructive flex items-center gap-1"><AlertTriangle className="size-3.5" /> Desconto acima do máximo configurado ({parameters.maxDiscountPercent.toLocaleString("pt-BR")}%).</p>}
           </div>
         );
       })}

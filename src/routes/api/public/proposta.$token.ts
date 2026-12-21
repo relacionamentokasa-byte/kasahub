@@ -60,7 +60,7 @@ export const Route = createFileRoute("/api/public/proposta/$token")({
           const [{ data: items }, { data: agency }, { data: client }, { data: lead }] = await Promise.all([
             supabaseAdmin
               .from("proposal_items")
-              .select("*")
+              .select("id, proposal_id, title, description, quantity, unit_price, recurrence, order_index")
               .eq("proposal_id", proposal.id)
               .order("order_index", { ascending: true }),
             supabaseAdmin

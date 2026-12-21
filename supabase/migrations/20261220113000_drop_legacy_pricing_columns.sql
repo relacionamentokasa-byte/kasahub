@@ -1,0 +1,9 @@
+alter table if exists public.pricing_settings
+  drop column if exists billable_time_percent,
+  drop column if exists billable_days,
+  drop column if exists day_rate,
+  drop column if exists third_party_multiplier,
+  drop column if exists mixed_third_party_multiplier,
+  drop column if exists urgency_percent,
+  drop column if exists max_freelance_days,
+  drop column if exists sizes;

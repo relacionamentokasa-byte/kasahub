@@ -57,6 +57,7 @@ import { SheetContentSkeleton } from "@/components/ui/loading-skeletons";
 import { ProposalPricingSimulator, snapshotForLine, type PricingLine } from "./ProposalPricingSimulator";
 import { DEFAULT_PRICING_PARAMETERS, calculatePricing, type PricingParameters } from "@/lib/pricing/pricing-engine";
 import { fetchPricingParameters } from "@/lib/pricing/pricing-api";
+import { fetchServices } from "@/lib/services-api";
 
 export function ProposalEditorContent({ proposalId }: { proposalId: string }) {
   const qc = useQueryClient();
@@ -90,6 +91,11 @@ export function ProposalEditorContent({ proposalId }: { proposalId: string }) {
     queryFn: fetchClients,
   });
 
+  const { data: services = [] } = useQuery({
+    queryKey: ["services", "active"],
+    queryFn: () => fetchServices({ onlyActive: true }),
+  });
+
   useEffect(() => {
     if (proposal) {
       setForm(proposal);
@@ -97,25 +103,58 @@ export function ProposalEditorContent({ proposalId }: { proposalId: string }) {
   }, [proposal]);
 
   useEffect(() => {
-    if (proposalItems.length === 0) return;
-    setPricingLines(proposalItems.map((item) => {
+    if (!proposal || services.length === 0) return;
+
+    const lines = proposalItems.map((item) => {
       const snapshot = item.pricing_snapshot as any;
       const input = snapshot?.input ?? {};
       return {
         id: item.id,
         title: item.title,
         serviceType: input.serviceType ?? (item.recurrence === "monthly" ? "monthly" : "team"),
-        size: input.size,
-        days: input.days ?? 1,
+        quantity: Number(item.quantity || input.quantity || 1),
+        discountPercent: input.discountPercent ?? 0,
         thirdPartyCost: input.thirdPartyCost ?? 0,
+        travelCost: input.travelCost ?? 0,
+        externalProductionCost: input.externalProductionCost ?? 0,
+        mealsCost: input.mealsCost ?? 0,
+        otherDirectCost: input.otherDirectCost ?? 0,
+        estimatedHours: input.estimatedHours ?? 0,
+        standardDirectCost: input.standardDirectCost ?? 0,
+        recommendedPrice: input.recommendedPrice ?? 0,
+        serviceId: input.serviceId,
         clientCount: input.clientCount ?? 1,
-        urgent: input.urgent ?? false,
         salePrice: Number(item.unit_price || 0),
-        overrides: input.overrides,
         recurrence: item.recurrence === "monthly" ? "monthly" : "one_time",
       } as PricingLine;
-    }));
-  }, [proposalItems]);
+    });
+
+    const existingServiceIds = new Set(lines.map((line) => line.serviceId).filter(Boolean));
+    const selectedServiceIds = Array.isArray((proposal as any).service_ids) ? (proposal as any).service_ids : [];
+    const catalogLines = selectedServiceIds
+      .map((id: string) => services.find((service) => service.id === id))
+      .filter((service): service is (typeof services)[number] => Boolean(service) && !existingServiceIds.has(service.id))
+      .map((service) => ({
+        id: crypto.randomUUID(),
+        title: service.name,
+        serviceId: service.id,
+        serviceType: (service.service_type || "team") as PricingLine["serviceType"],
+        quantity: 1,
+        discountPercent: 0,
+        thirdPartyCost: 0,
+        travelCost: 0,
+        externalProductionCost: 0,
+        mealsCost: 0,
+        otherDirectCost: 0,
+        estimatedHours: Number(service.estimated_hours || 0),
+        standardDirectCost: Number(service.standard_direct_cost || 0),
+        recommendedPrice: Number(service.recommended_price || 0),
+        salePrice: Number(service.current_practiced_price || service.recommended_price || 0),
+        recurrence: (service.billing_recurrence || "one_time") as PricingLine["recurrence"],
+      }));
+
+    setPricingLines([...lines, ...catalogLines]);
+  }, [proposal, proposalItems, services]);
 
   const updateMut = useMutation({
     mutationFn: async ({ patch, lines }: { patch: Partial<Proposal>; lines: PricingLine[] }) => {
@@ -127,7 +166,7 @@ export function ProposalEditorContent({ proposalId }: { proposalId: string }) {
         proposal_id: proposalId,
         title: line.title,
         description: null,
-        quantity: 1,
+        quantity: Math.max(Number(line.quantity || 1), 1),
         unit_price: calculatePricing(line, pricingParameters).salePrice,
         recurrence: line.recurrence,
         order_index: index,
@@ -547,14 +586,17 @@ export function ProposalEditorContent({ proposalId }: { proposalId: string }) {
               </div>
               <ProposalPricingSimulator
                 parameters={pricingParameters}
+                services={services}
                 lines={pricingLines}
                 onChange={(lines) => {
+                  const monthly = lines
+                    .filter((line) => line.recurrence === "monthly")
+                    .reduce((sum, line) => sum + calculatePricing(line, pricingParameters).salePrice * Math.max(Number(line.quantity || 1), 1), 0);
+                  const oneTime = lines
+                    .filter((line) => line.recurrence !== "monthly")
+                    .reduce((sum, line) => sum + calculatePricing(line, pricingParameters).salePrice * Math.max(Number(line.quantity || 1), 1), 0);
                   setPricingLines(lines);
-                  if (lines.length > 0) {
-                    const monthly = lines.filter((line) => line.recurrence === "monthly").reduce((sum, line) => sum + calculatePricing(line, pricingParameters).salePrice, 0);
-                    const oneTime = lines.filter((line) => line.recurrence !== "monthly").reduce((sum, line) => sum + calculatePricing(line, pricingParameters).salePrice, 0);
-                    setForm({ ...form, monthly_investment: monthly, one_time_investment: oneTime } as any);
-                  }
+                  setForm({ ...form, monthly_investment: monthly, one_time_investment: oneTime } as any);
                   setIsDirty(true);
                 }}
               />
