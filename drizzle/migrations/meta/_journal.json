@@ -162,6 +162,20 @@
       "when": 1797875784150,
       "tag": "0022_add_pricing_workday_parameters",
       "breakpoints": true
+    },
+    {
+      "idx": 23,
+      "version": "7",
+      "when": 1797887715526,
+      "tag": "0023_add_service_classification_and_price_history",
+      "breakpoints": true
+    },
+    {
+      "idx": 24,
+      "version": "7",
+      "when": 1797887759398,
+      "tag": "0024_limit_service_price_history_grants",
+      "breakpoints": true
     }
   ]
 }

@@ -4671,9 +4671,56 @@ export type Database = {
           },
         ]
       }
+      service_price_history: {
+        Row: {
+          changed_at: string
+          changed_by: string | null
+          id: string
+          origin: string
+          price: number
+          price_type: string
+          service_id: string
+        }
+        ComputedFields: never
+        Insert: {
+          changed_at?: string
+          changed_by?: string | null
+          id?: string
+          origin: string
+          price: number
+          price_type: string
+          service_id: string
+        }
+        Update: {
+          changed_at?: string
+          changed_by?: string | null
+          id?: string
+          origin?: string
+          price?: number
+          price_type?: string
+          service_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "service_price_history_changed_by_fkey"
+            columns: ["changed_by"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "service_price_history_service_id_fkey"
+            columns: ["service_id"]
+            isOneToOne: false
+            referencedRelation: "services"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       services: {
         Row: {
           archived_at: string | null
+          billing_recurrence: string
           category: string | null
           checklist_items: Json | null
           contract_template_id: string | null
@@ -4687,13 +4734,16 @@ export type Database = {
           minimum_price: number
           name: string
           order_index: number
+          price_origin: string
           recommended_price: number
+          service_type: string
           standard_direct_cost: number
           updated_at: string
         }
         ComputedFields: never
         Insert: {
           archived_at?: string | null
+          billing_recurrence?: string
           category?: string | null
           checklist_items?: Json | null
           contract_template_id?: string | null
@@ -4707,12 +4757,15 @@ export type Database = {
           minimum_price?: number
           name: string
           order_index?: number
+          price_origin?: string
           recommended_price?: number
+          service_type?: string
           standard_direct_cost?: number
           updated_at?: string
         }
         Update: {
           archived_at?: string | null
+          billing_recurrence?: string
           category?: string | null
           checklist_items?: Json | null
           contract_template_id?: string | null
@@ -4726,7 +4779,9 @@ export type Database = {
           minimum_price?: number
           name?: string
           order_index?: number
+          price_origin?: string
           recommended_price?: number
+          service_type?: string
           standard_direct_cost?: number
           updated_at?: string
         }
