@@ -4669,12 +4669,17 @@ export type Database = {
           checklist_items: Json | null
           contract_template_id: string | null
           created_at: string
+          current_practiced_price: number
           default_scope: Json | null
           description: string | null
+          estimated_hours: number
           id: string
           is_active: boolean
+          minimum_price: number
           name: string
           order_index: number
+          recommended_price: number
+          standard_direct_cost: number
           updated_at: string
         }
         ComputedFields: never
@@ -4684,12 +4689,17 @@ export type Database = {
           checklist_items?: Json | null
           contract_template_id?: string | null
           created_at?: string
+          current_practiced_price?: number
           default_scope?: Json | null
           description?: string | null
+          estimated_hours?: number
           id?: string
           is_active?: boolean
+          minimum_price?: number
           name: string
           order_index?: number
+          recommended_price?: number
+          standard_direct_cost?: number
           updated_at?: string
         }
         Update: {
@@ -4698,12 +4708,17 @@ export type Database = {
           checklist_items?: Json | null
           contract_template_id?: string | null
           created_at?: string
+          current_practiced_price?: number
           default_scope?: Json | null
           description?: string | null
+          estimated_hours?: number
           id?: string
           is_active?: boolean
+          minimum_price?: number
           name?: string
           order_index?: number
+          recommended_price?: number
+          standard_direct_cost?: number
           updated_at?: string
         }
         Relationships: [

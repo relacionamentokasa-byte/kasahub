@@ -148,6 +148,13 @@
       "when": 1797875561795,
       "tag": "0020_integrate_monthly_pricing_parameters",
       "breakpoints": true
+    },
+    {
+      "idx": 21,
+      "version": "7",
+      "when": 1797875728011,
+      "tag": "0021_add_service_pricing_fields",
+      "breakpoints": true
     }
   ]
 }
