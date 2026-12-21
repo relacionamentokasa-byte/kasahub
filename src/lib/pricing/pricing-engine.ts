@@ -10,6 +10,14 @@ export interface PricingParameters {
   baseRevenue: number;
   totalProLabore: number;
   structureCost: number;
+  fixedMonthlyCosts: number;
+  variableMonthlyCosts: number;
+  teamMembers: number;
+  productiveHoursPerMember: number;
+  internalHourlyCost: number;
+  taxPercent: number;
+  commissionPercent: number;
+  maxDiscountPercent: number;
   profitPercent: number;
   billableTimePercent: number;
   billableDays: number;
@@ -71,6 +79,14 @@ export const DEFAULT_PRICING_PARAMETERS: PricingParameters = {
   baseRevenue: 13_000,
   totalProLabore: 6_484,
   structureCost: 2_500,
+  fixedMonthlyCosts: 2_500,
+  variableMonthlyCosts: 0,
+  teamMembers: 1,
+  productiveHoursPerMember: 160,
+  internalHourlyCost: 0,
+  taxPercent: 0,
+  commissionPercent: 0,
+  maxDiscountPercent: 0,
   profitPercent: 10,
   billableTimePercent: 60,
   billableDays: 48,

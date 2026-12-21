@@ -14,12 +14,15 @@ describe("pricing engine", () => {
   });
 
   it("calculates third party and mixed floors", () => {
-    expect(calculatePricing({ serviceType: "third_party", thirdPartyCost: 100 }).floorPrice).toBe(480);
-    expect(calculatePricing({ serviceType: "mixed", days: 2, thirdPartyCost: 100 }).floorPrice).toBe(565);
+    // The project-cost share is 20.892307...%, without rounding the multiplier first.
+    expect(calculatePricing({ serviceType: "third_party", thirdPartyCost: 100 }).floorPrice).toBe(478.65);
+    // 2 * 215 + 100 * 1.3 = 560.
+    expect(calculatePricing({ serviceType: "mixed", days: 2, thirdPartyCost: 100 }).floorPrice).toBe(560);
   });
 
   it("calculates monthly floor by client count", () => {
-    expect(calculatePricing({ serviceType: "monthly", clientCount: 2 }).floorPrice).toBe(5150);
+    // (6484 + 2500 + 13000 * 10%) / 2 = 5142.
+    expect(calculatePricing({ serviceType: "monthly", clientCount: 2 }).floorPrice).toBe(5142);
   });
 
   it("adds urgency and detects below-floor sale prices", () => {

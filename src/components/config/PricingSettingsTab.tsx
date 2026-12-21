@@ -4,6 +4,7 @@ import { Calculator, Loader2, RotateCcw, Save, ShieldCheck } from "lucide-react"
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { MonthlyPricingFields } from "./MonthlyPricingFields";
 import { toast } from "sonner";
 import {
   DEFAULT_PRICING_PARAMETERS,
@@ -21,7 +22,7 @@ const sizes: PricingSize[] = ["P", "M", "G", "GG"];
 
 export function PricingSettingsTab({ canEdit }: { canEdit: boolean }) {
   const qc = useQueryClient();
-  const { data: loaded, isLoading } = useQuery({
+  const { data: loaded, isLoading, error: loadError } = useQuery({
     queryKey: ["pricing-parameters"],
     queryFn: fetchPricingParameters,
   });
@@ -51,6 +52,8 @@ export function PricingSettingsTab({ canEdit }: { canEdit: boolean }) {
 
   if (isLoading) return <div className="text-sm text-muted-foreground">Carregando parâmetros...</div>;
 
+  if (loadError) return <div role="alert" className="text-sm text-destructive">Não foi possível carregar os parâmetros. <Button variant="outline" onClick={() => qc.invalidateQueries({ queryKey: ["pricing-parameters"] })}>Tentar novamente</Button></div>;
+
   return (
     <div className="space-y-6">
       <div className="rounded-lg border border-border/60 bg-card p-4 flex items-start gap-3">
@@ -69,6 +72,8 @@ export function PricingSettingsTab({ canEdit }: { canEdit: boolean }) {
         </div>
       )}
 
+      <MonthlyPricingFields form={form} disabled={!canEdit || mutation.isPending} onChange={set} />
+
       <section className="rounded-lg border border-border/60 bg-card p-4 space-y-4">
         <h3 className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">Economia da operação</h3>
         <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-3">
@@ -86,7 +91,7 @@ export function PricingSettingsTab({ canEdit }: { canEdit: boolean }) {
             <div key={key} className="space-y-1">
               <Label className="text-xs">{label}</Label>
               <Input
-                disabled={!canEdit}
+                disabled={!canEdit || mutation.isPending}
                 type="number"
                 min="0"
                 step="0.01"
@@ -110,11 +115,11 @@ export function PricingSettingsTab({ canEdit }: { canEdit: boolean }) {
               <span className="font-semibold text-sm">{size}</span>
               <div className="space-y-1">
                 <Label className="text-[11px]">Dias</Label>
-                <Input disabled={!canEdit} type="number" min="0" step="0.5" value={form.sizes[size].days} onChange={(event) => set("sizes", { ...form.sizes, [size]: { ...form.sizes[size], days: numberValue(event.target.value) } })} className="h-8 text-xs" />
+                <Input disabled={!canEdit || mutation.isPending} type="number" min="0" step="0.5" value={form.sizes[size].days} onChange={(event) => set("sizes", { ...form.sizes, [size]: { ...form.sizes[size], days: numberValue(event.target.value) } })} className="h-8 text-xs" />
               </div>
               <div className="space-y-1">
                 <Label className="text-[11px]">Preço padrão (R$)</Label>
-                <Input disabled={!canEdit} type="number" min="0" step="0.01" value={form.sizes[size].defaultPrice} onChange={(event) => set("sizes", { ...form.sizes, [size]: { ...form.sizes[size], defaultPrice: numberValue(event.target.value) } })} className="h-8 text-xs" />
+                <Input disabled={!canEdit || mutation.isPending} type="number" min="0" step="0.01" value={form.sizes[size].defaultPrice} onChange={(event) => set("sizes", { ...form.sizes, [size]: { ...form.sizes[size], defaultPrice: numberValue(event.target.value) } })} className="h-8 text-xs" />
               </div>
             </div>
           ))}
@@ -129,18 +134,18 @@ export function PricingSettingsTab({ canEdit }: { canEdit: boolean }) {
         <div className="grid sm:grid-cols-2 gap-3">
           <div className="space-y-1">
             <Label className="text-xs">Terceiro integral (opcional)</Label>
-            <Input disabled={!canEdit} type="number" min="0" step="0.01" value={form.thirdPartyMultiplier ?? ""} onChange={(event) => set("thirdPartyMultiplier", event.target.value ? numberValue(event.target.value) : null)} className="h-8 text-xs" placeholder="Derivado" />
+            <Input disabled={!canEdit || mutation.isPending} type="number" min="0" step="0.01" value={form.thirdPartyMultiplier ?? ""} onChange={(event) => set("thirdPartyMultiplier", event.target.value ? numberValue(event.target.value) : null)} className="h-8 text-xs" placeholder="Derivado" />
           </div>
           <div className="space-y-1">
             <Label className="text-xs">Terceiro misto</Label>
-            <Input disabled={!canEdit} type="number" min="0" step="0.01" value={form.mixedThirdPartyMultiplier ?? ""} onChange={(event) => set("mixedThirdPartyMultiplier", event.target.value ? numberValue(event.target.value) : null)} className="h-8 text-xs" />
+            <Input disabled={!canEdit || mutation.isPending} type="number" min="0" step="0.01" value={form.mixedThirdPartyMultiplier ?? ""} onChange={(event) => set("mixedThirdPartyMultiplier", event.target.value ? numberValue(event.target.value) : null)} className="h-8 text-xs" />
           </div>
         </div>
       </section>
 
       {canEdit && (
         <div className="flex flex-wrap justify-end gap-2">
-          <Button type="button" variant="outline" size="sm" onClick={() => setForm(DEFAULT_PRICING_PARAMETERS)} className="gap-1.5">
+          <Button type="button" variant="outline" size="sm" onClick={() => setForm(DEFAULT_PRICING_PARAMETERS)} disabled={mutation.isPending} className="gap-1.5">
             <RotateCcw className="size-3.5" /> Restaurar padrão
           </Button>
           <Button type="button" size="sm" onClick={() => mutation.mutate()} disabled={mutation.isPending} className="gap-1.5">

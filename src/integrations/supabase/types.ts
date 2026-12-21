@@ -3730,6 +3730,121 @@ export type Database = {
         }
         Relationships: []
       }
+      pricing_settings: {
+        Row: {
+          base_revenue: number
+          billable_days: number
+          billable_time_percent: number
+          commission_percent: number
+          created_at: string
+          day_rate: number
+          fixed_monthly_costs: number
+          id: string
+          internal_hourly_cost: number
+          max_discount_percent: number
+          max_freelance_days: number
+          mixed_third_party_multiplier: number
+          productive_hours_per_member: number
+          profit_percent: number
+          sizes: NonNullable<Json>
+          structure_cost: number
+          tax_percent: number
+          team_members: number
+          third_party_multiplier: number | null
+          total_pro_labore: number
+          updated_at: string
+          updated_by: string | null
+          urgency_percent: number
+          variable_monthly_costs: number
+        }
+        ComputedFields: never
+        Insert: {
+          base_revenue?: number
+          billable_days?: number
+          billable_time_percent?: number
+          commission_percent?: number
+          created_at?: string
+          day_rate?: number
+          fixed_monthly_costs?: number
+          id?: string
+          internal_hourly_cost?: number
+          max_discount_percent?: number
+          max_freelance_days?: number
+          mixed_third_party_multiplier?: number
+          productive_hours_per_member?: number
+          profit_percent?: number
+          sizes?: NonNullable<Json>
+          structure_cost?: number
+          tax_percent?: number
+          team_members?: number
+          third_party_multiplier?: number | null
+          total_pro_labore?: number
+          updated_at?: string
+          updated_by?: string | null
+          urgency_percent?: number
+          variable_monthly_costs?: number
+        }
+        Update: {
+          base_revenue?: number
+          billable_days?: number
+          billable_time_percent?: number
+          commission_percent?: number
+          created_at?: string
+          day_rate?: number
+          fixed_monthly_costs?: number
+          id?: string
+          internal_hourly_cost?: number
+          max_discount_percent?: number
+          max_freelance_days?: number
+          mixed_third_party_multiplier?: number
+          productive_hours_per_member?: number
+          profit_percent?: number
+          sizes?: NonNullable<Json>
+          structure_cost?: number
+          tax_percent?: number
+          team_members?: number
+          third_party_multiplier?: number | null
+          total_pro_labore?: number
+          updated_at?: string
+          updated_by?: string | null
+          urgency_percent?: number
+          variable_monthly_costs?: number
+        }
+        Relationships: []
+      }
+      pricing_settings_history: {
+        Row: {
+          changed_by: string | null
+          created_at: string
+          id: string
+          pricing_settings_id: string
+          snapshot: NonNullable<Json>
+        }
+        ComputedFields: never
+        Insert: {
+          changed_by?: string | null
+          created_at?: string
+          id?: string
+          pricing_settings_id: string
+          snapshot: NonNullable<Json>
+        }
+        Update: {
+          changed_by?: string | null
+          created_at?: string
+          id?: string
+          pricing_settings_id?: string
+          snapshot?: NonNullable<Json>
+        }
+        Relationships: [
+          {
+            foreignKeyName: "pricing_settings_history_pricing_settings_id_fkey"
+            columns: ["pricing_settings_id"]
+            isOneToOne: false
+            referencedRelation: "pricing_settings"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       profiles: {
         Row: {
           agency_logo_url: string | null
