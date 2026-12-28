@@ -9,7 +9,6 @@ import {
   Loader2,
   Pencil,
   Plus,
-  Trash2,
   Briefcase,
   Layers,
   ListChecks,
@@ -19,7 +18,6 @@ import { toast } from "sonner";
 import {
   archiveService,
   createService,
-  deleteService,
   fetchServices,
   fetchServicePriceHistory,
   updateService,
@@ -65,15 +63,6 @@ export function ServicesManager({ canEdit }: Props) {
     onSuccess: () => {
       invalidate();
       toast.success("Serviço atualizado com sucesso!");
-    },
-    onError: (e: Error) => toast.error(e.message),
-  });
-
-  const delMut = useMutation({
-    mutationFn: (id: string) => deleteService(id),
-    onSuccess: () => {
-      invalidate();
-      toast.success("Serviço excluído com sucesso!");
     },
     onError: (e: Error) => toast.error(e.message),
   });
@@ -210,17 +199,6 @@ export function ServicesManager({ canEdit }: Props) {
                     <Archive className="size-3" /> <span className="sm:inline">Arquivar</span>
                   </>
                 )}
-              </Button>
-              <Button
-                size="sm"
-                variant="ghost"
-                onClick={() => {
-                  if (confirm(`Excluir o serviço "${s.name}"?`)) delMut.mutate(s.id);
-                }}
-                disabled={!canEdit}
-                className="h-8 w-8 sm:w-auto sm:px-2 p-0 text-xs text-destructive hover:text-destructive hover:bg-destructive/10 cursor-pointer"
-              >
-                <Trash2 className="size-3.5" />
               </Button>
             </div>
               </div>
