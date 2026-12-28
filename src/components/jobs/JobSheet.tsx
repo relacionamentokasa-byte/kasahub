@@ -3,6 +3,14 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { format } from "date-fns";
 import { ptBR } from "date-fns/locale";
 import { Sheet, SheetContent, SheetHeader, SheetTitle } from "@/components/ui/sheet";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
 import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/components/ui/tabs";
 import { JobScriptTab } from "@/components/jobs/JobScriptTab";
 import { JobCallSheetTab } from "@/components/jobs/call-sheet/JobCallSheetTab";
@@ -30,6 +38,7 @@ import {
   deleteChecklistItem,
   deleteJob,
   duplicateJob,
+  migrateJob,
   fetchChecklist,
   toggleChecklistItem,
   updateJob,
@@ -1085,6 +1094,34 @@ export function JobSheet({
     onError: (e: Error) => toast.error(e.message),
   });
 
+  const [migrationOpen, setMigrationOpen] = useState(false);
+  const [migrationProjectId, setMigrationProjectId] = useState((job as any)?.project_id || "");
+  const [migrationMonth, setMigrationMonth] = useState(
+    (job as any)?.planning_month || (job as any)?.period || "",
+  );
+
+  useEffect(() => {
+    if (!job) return;
+    setMigrationProjectId((job as any).project_id || "");
+    setMigrationMonth((job as any).planning_month || (job as any).period || "");
+  }, [job]);
+
+  const migrateMut = useMutation({
+    mutationFn: () =>
+      migrateJob(job!.id, {
+        project_id: migrationProjectId || null,
+        planning_month: migrationMonth || null,
+      }),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ["jobs"] });
+      qc.invalidateQueries({ queryKey: ["job", job!.id] });
+      qc.invalidateQueries({ queryKey: ["projects"] });
+      setMigrationOpen(false);
+      toast.success("Job migrado com sucesso");
+    },
+    onError: (e: Error) => toast.error(e.message),
+  });
+
   const addItemMut = useMutation({
     mutationFn: (content: string) => addChecklistItem(job!.id, content),
     onMutate: async (content) => {
@@ -1323,6 +1360,16 @@ export function JobSheet({
               </div>
             </div>
             <div className="flex items-center gap-2 shrink-0">
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={() => setMigrationOpen(true)}
+                className="h-8 gap-1.5 px-2.5 text-xs"
+              >
+                <CalendarDays className="size-3.5" />
+                <span className="hidden sm:inline">Migrar job</span>
+              </Button>
               <Button
                 type="button"
                 variant="outline"
@@ -2140,6 +2187,67 @@ export function JobSheet({
           onClose={() => setViewerConfig(null)}
         />
       </SheetContent>
+      <Dialog open={migrationOpen} onOpenChange={setMigrationOpen}>
+        <DialogContent className="sm:max-w-md">
+          <DialogHeader>
+            <DialogTitle>Migrar job</DialogTitle>
+            <DialogDescription>
+              O job continuará com o mesmo ID e manterá seus arquivos, histórico e dados vinculados.
+            </DialogDescription>
+          </DialogHeader>
+          <div className="space-y-4 py-2">
+            <div className="space-y-2">
+              <Label htmlFor="migration-project">Campanha de destino</Label>
+              <Select value={migrationProjectId} onValueChange={setMigrationProjectId}>
+                <SelectTrigger id="migration-project">
+                  <SelectValue placeholder="Selecione uma campanha" />
+                </SelectTrigger>
+                <SelectContent>
+                  {projects
+                    .filter((project) => !job.client_id || project.client_id === job.client_id)
+                    .map((project) => (
+                      <SelectItem key={project.id} value={project.id}>
+                        {project.name}
+                      </SelectItem>
+                    ))}
+                </SelectContent>
+              </Select>
+            </div>
+            <div className="space-y-2">
+              <Label htmlFor="migration-month">Mês de destino</Label>
+              <Input
+                id="migration-month"
+                type="month"
+                value={migrationMonth}
+                onChange={(event) => setMigrationMonth(event.target.value)}
+              />
+              <p className="text-[11px] text-muted-foreground">
+                O mês pode já conter outros jobs.
+              </p>
+            </div>
+          </div>
+          <DialogFooter>
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() => setMigrationOpen(false)}
+              disabled={migrateMut.isPending}
+            >
+              Cancelar
+            </Button>
+            <Button
+              type="button"
+              onClick={() => migrateMut.mutate()}
+              disabled={
+                migrateMut.isPending || !migrationProjectId || !migrationMonth
+              }
+            >
+              {migrateMut.isPending && <Loader2 className="mr-2 size-4 animate-spin" />}
+              Migrar job
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
       {approvalDialog && job.client_id && (
         <SendForApprovalDialog
           open={!!approvalDialog}

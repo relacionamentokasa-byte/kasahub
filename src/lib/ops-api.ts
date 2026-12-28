@@ -852,6 +852,33 @@ export async function moveJob(
   return updateJob(id, { stage_id: stageId, ...extras });
 }
 
+export async function migrateJob(
+  id: string,
+  destination: { project_id: string | null; planning_month: string | null },
+) {
+  if (!destination.project_id) throw new Error("Selecione uma campanha de destino.");
+  if (!destination.planning_month) throw new Error("Selecione o mês de destino.");
+
+  const { data, error } = await supabase
+    .from("jobs")
+    .update({
+      project_id: destination.project_id,
+      planning_month: destination.planning_month,
+      period: destination.planning_month,
+    })
+    .eq("id", id)
+    .select()
+    .single();
+  if (error) throw error;
+
+  await logAudit("migrate", "job", id, null, {
+    project_id: destination.project_id,
+    planning_month: destination.planning_month,
+  });
+  await refreshProjectStats(destination.project_id);
+  return data;
+}
+
 export async function duplicateJob(id: string) {
   // 1. Fetch original job
   const { data: original, error: fetchErr } = await supabase
