@@ -140,15 +140,15 @@ export function ServicesManager({ canEdit }: Props) {
                     {s.category}
                   </span>
                 )}
-                <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[10px] text-muted-foreground">
-                  <span>
-                    Praticado: <strong className="text-foreground">{formatCurrency(s.current_practiced_price)}</strong>
+                <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[10px]">
+                  <span className="text-blue-700 dark:text-blue-300">
+                    Praticado: <strong>{formatCurrency(s.current_practiced_price)}</strong>
                   </span>
-                  <span>
-                    Mínimo: <strong className="text-foreground">{formatCurrency(s.minimum_price)}</strong>
+                  <span className="text-amber-700 dark:text-amber-300">
+                    Mínimo: <strong>{formatCurrency(s.minimum_price)}</strong>
                   </span>
-                  <span>
-                    Recomendado: <strong className="text-foreground">{formatCurrency(s.recommended_price)}</strong>
+                  <span className="text-emerald-700 dark:text-emerald-300">
+                    Recomendado: <strong>{formatCurrency(s.recommended_price)}</strong>
                   </span>
                 </div>
                 {!s.is_active && (
