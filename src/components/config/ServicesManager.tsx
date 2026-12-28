@@ -23,6 +23,7 @@ import {
   updateService,
   type Service,
 } from "@/lib/services-api";
+import { isWorkbookServiceName } from "@/lib/workbook-services";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -84,8 +85,9 @@ export function ServicesManager({ canEdit }: Props) {
     );
   }
 
-  const recurringServices = services.filter((service) => service.billing_recurrence === "monthly");
-  const oneTimeServices = services.filter((service) => service.billing_recurrence !== "monthly");
+  const visibleServices = services.filter((service) => isWorkbookServiceName(service.name));
+  const recurringServices = visibleServices.filter((service) => service.billing_recurrence === "monthly");
+  const oneTimeServices = visibleServices.filter((service) => service.billing_recurrence !== "monthly");
   const serviceGroups = [
     { key: "recurring", title: "Serviços recorrentes", description: "Planos mensais e entregas contínuas.", services: recurringServices },
     { key: "one-time", title: "Serviços avulsos", description: "Projetos e entregas contratados pontualmente.", services: oneTimeServices },
@@ -112,7 +114,7 @@ export function ServicesManager({ canEdit }: Props) {
         </Button>
       </div>
 
-      {services.length === 0 ? (
+      {visibleServices.length === 0 ? (
         <div className="rounded-xl border border-border/80 bg-card px-6 py-12 text-center text-xs text-muted-foreground shadow-xs">
           Nenhum serviço cadastrado ainda.
         </div>
