@@ -117,12 +117,19 @@ export function CrmBoard() {
       list = list.filter((l) => (l.source ?? "") === sourceFilter);
     }
 
+    const finishedStageIds = new Set(
+      stages.filter((stage) => stage.is_won || stage.is_lost).map((stage) => stage.id),
+    );
+
     if (statusFilter === "stalled") {
-      list = list.filter((l) => daysBetween(l.updated_at || l.created_at) >= 5);
+      list = list.filter(
+        (l) => !finishedStageIds.has(l.stage_id ?? "") && daysBetween(l.updated_at || l.created_at) >= 5,
+      );
     } else if (statusFilter === "with_tasks") {
-      list = list.filter((l) => (taskCounts[l.id] ?? 0) > 0);
+      list = list.filter((l) => !finishedStageIds.has(l.stage_id ?? "") && (taskCounts[l.id] ?? 0) > 0);
     } else if (statusFilter === "overdue") {
       list = list.filter((l) => {
+        if (finishedStageIds.has(l.stage_id ?? "")) return false;
         const nt = nextTasks[l.id];
         if (!nt?.due_date) return false;
         return new Date(nt.due_date).getTime() < Date.now();
@@ -695,6 +702,7 @@ function LeadCardInner({
   dueTasks = 0,
   nextTask,
   profiles = [],
+  stage,
 }: {
   lead: Lead;
   dragging?: boolean;
@@ -708,8 +716,11 @@ function LeadCardInner({
   const qc = useQueryClient();
   const navigate = useNavigate();
   const days = daysBetween(lead.updated_at || lead.created_at);
-  const isClosed = !!lead.won_at || !!lead.lost_reason;
+  const isWon = !!stage?.is_won;
+  const isLost = !!stage?.is_lost;
+  const isClosed = isWon || isLost || !!lead.won_at || !!lead.lost_reason;
   const isStalled = !isClosed && days >= 5;
+  const closedAt = lead.won_at || (isLost ? lead.updated_at : null);
 
   const updateOwnerMut = useMutation({
     mutationFn: (newOwnerId: string | null) => updateLead(lead.id, { owner_id: newOwnerId }),
@@ -768,7 +779,7 @@ function LeadCardInner({
       )}
 
       {/* Next Step / Follow-up pill */}
-      {nextTask && (
+      {!isClosed && nextTask && (
         <div className="mt-2 flex items-center justify-between gap-1.5 text-[11px] text-muted-foreground">
           <span className="truncate font-normal">
             {nextTask.title}
@@ -783,6 +794,18 @@ function LeadCardInner({
               {due.label}
             </span>
           )}
+        </div>
+      )}
+
+      {isWon && (
+        <div className="mt-2 text-[10px] text-emerald-700 dark:text-emerald-400">
+          Fechado{closedAt ? ` em ${new Date(closedAt).toLocaleDateString("pt-BR")}` : ""}
+        </div>
+      )}
+
+      {isLost && (
+        <div className="mt-2 text-[10px] text-muted-foreground">
+          Perdido{closedAt ? ` em ${new Date(closedAt).toLocaleDateString("pt-BR")}` : ""}
         </div>
       )}
 
