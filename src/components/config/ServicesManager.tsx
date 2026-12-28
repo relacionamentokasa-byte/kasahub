@@ -220,9 +220,13 @@ export function ServicesManager({ canEdit }: Props) {
                 <Trash2 className="size-3.5" />
               </Button>
             </div>
-          </div>
-        ))}
-      </div>
+                  </div>
+                ))}
+              </div>
+            </section>
+          ))}
+        </div>
+      )}
 
       {creating && (
         <ServiceFormDialog
