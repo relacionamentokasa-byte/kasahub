@@ -75,7 +75,7 @@ export function ServicesManager({ canEdit }: Props) {
     );
   }
 
-  const visibleServices = services;
+  const visibleServices = services.filter((service) => !service.archived_at && service.is_active);
   const recurringServices = visibleServices.filter((service) => service.billing_recurrence === "monthly");
   const oneTimeServices = visibleServices.filter((service) => service.billing_recurrence !== "monthly");
   const serviceGroups = [
