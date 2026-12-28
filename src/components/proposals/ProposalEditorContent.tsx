@@ -130,10 +130,12 @@ export function ProposalEditorContent({ proposalId }: { proposalId: string }) {
     });
 
     const existingServiceIds = new Set(lines.map((line) => line.serviceId).filter(Boolean));
-    const selectedServiceIds = Array.isArray((proposal as any).service_ids) ? (proposal as any).service_ids : [];
+    const selectedServiceIds: string[] = Array.isArray(proposal.service_ids)
+      ? proposal.service_ids.filter((id): id is string => typeof id === "string")
+      : [];
     const catalogLines = selectedServiceIds
       .map((id: string) => services.find((service) => service.id === id))
-      .filter((service): service is (typeof services)[number] => Boolean(service) && !existingServiceIds.has(service.id))
+      .filter((service): service is (typeof services)[number] => service !== undefined && !existingServiceIds.has(service.id))
       .map((service) => ({
         id: crypto.randomUUID(),
         title: service.name,
