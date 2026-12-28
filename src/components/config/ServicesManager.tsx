@@ -84,6 +84,13 @@ export function ServicesManager({ canEdit }: Props) {
     );
   }
 
+  const recurringServices = services.filter((service) => service.billing_recurrence === "monthly");
+  const oneTimeServices = services.filter((service) => service.billing_recurrence !== "monthly");
+  const serviceGroups = [
+    { key: "recurring", title: "Serviços recorrentes", description: "Planos mensais e entregas contínuas.", services: recurringServices },
+    { key: "one-time", title: "Serviços avulsos", description: "Projetos e entregas contratados pontualmente.", services: oneTimeServices },
+  ];
+
   return (
     <div className="space-y-4">
       <div className="flex items-center justify-between gap-4 flex-wrap">
@@ -105,13 +112,27 @@ export function ServicesManager({ canEdit }: Props) {
         </Button>
       </div>
 
-      <div className="rounded-xl border border-border/80 bg-card divide-y divide-border/60 overflow-hidden shadow-xs">
-        {services.length === 0 && (
-          <div className="px-6 py-12 text-center text-xs text-muted-foreground">
-            Nenhum serviço cadastrado ainda.
-          </div>
-        )}
-        {services.map((s) => (
+      {services.length === 0 ? (
+        <div className="rounded-xl border border-border/80 bg-card px-6 py-12 text-center text-xs text-muted-foreground shadow-xs">
+          Nenhum serviço cadastrado ainda.
+        </div>
+      ) : (
+        <div className="space-y-5">
+          {serviceGroups.map((group) => (
+            <section key={group.key} className="space-y-2.5">
+              <div className="flex items-end justify-between gap-3 px-1">
+                <div>
+                  <h3 className="text-sm font-semibold text-foreground">{group.title}</h3>
+                  <p className="text-xs text-muted-foreground">{group.description}</p>
+                </div>
+                <Badge variant="secondary" className="text-[10px]">{group.services.length}</Badge>
+              </div>
+              <div className="rounded-xl border border-border/80 bg-card divide-y divide-border/60 overflow-hidden shadow-xs">
+                {group.services.length === 0 ? (
+                  <div className="px-6 py-8 text-center text-xs text-muted-foreground">
+                    Nenhum serviço nesta categoria.
+                  </div>
+                ) : group.services.map((s) => (
           <div key={s.id} className="p-3.5 sm:px-4 sm:py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3 hover:bg-muted/10 transition-colors">
             <div className="flex-1 min-w-0">
               <div className="flex items-center gap-2 flex-wrap">
