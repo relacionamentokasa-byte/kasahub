@@ -43,6 +43,12 @@ interface Props {
   canEdit: boolean;
 }
 
+const formatCurrency = (value: number | null | undefined) =>
+  new Intl.NumberFormat("pt-BR", {
+    style: "currency",
+    currency: "BRL",
+  }).format(Number(value) || 0);
+
 export function ServicesManager({ canEdit }: Props) {
   const qc = useQueryClient();
   const { data: services = [], isLoading } = useQuery({
@@ -134,17 +140,17 @@ export function ServicesManager({ canEdit }: Props) {
                     {s.category}
                   </span>
                 )}
-                <Badge variant="outline" className="text-[10px]">
-                  {s.service_type === "third_party" ? "Terceiro" : s.service_type === "mixed" ? "Equipe + terceiro" : s.service_type === "monthly" ? "Mensal" : "Equipe"}
-                </Badge>
-                <Badge variant="outline" className="text-[10px]">
-                  {s.billing_recurrence === "monthly" ? "Recorrente" : "Avulso"}
-                </Badge>
-                {s.price_origin && (
-                  <Badge variant="secondary" className="text-[10px]">
-                    {s.price_origin === "workbook" ? "Planilha" : s.price_origin === "manual" ? "Manual" : s.price_origin === "import" ? "Importação" : "Automático"}
-                  </Badge>
-                )}
+                <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[10px] text-muted-foreground">
+                  <span>
+                    Praticado: <strong className="text-foreground">{formatCurrency(s.current_practiced_price)}</strong>
+                  </span>
+                  <span>
+                    Mínimo: <strong className="text-foreground">{formatCurrency(s.minimum_price)}</strong>
+                  </span>
+                  <span>
+                    Recomendado: <strong className="text-foreground">{formatCurrency(s.recommended_price)}</strong>
+                  </span>
+                </div>
                 {!s.is_active && (
                   <Badge variant="secondary" className="text-[10px] font-mono-kasa">
                     Inativo
