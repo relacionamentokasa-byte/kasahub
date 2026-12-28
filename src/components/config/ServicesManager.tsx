@@ -1,6 +1,8 @@
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { fetchContractTemplates } from "@/lib/contracts-api";
+import { fetchPricingParameters } from "@/lib/pricing/pricing-api";
+import { calculatePricing } from "@/lib/pricing/pricing-engine";
 import {
   Archive,
   ArchiveRestore,
@@ -23,7 +25,6 @@ import {
   updateService,
   type Service,
 } from "@/lib/services-api";
-import { isWorkbookServiceName } from "@/lib/workbook-services";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -85,7 +86,7 @@ export function ServicesManager({ canEdit }: Props) {
     );
   }
 
-  const visibleServices = services.filter((service) => isWorkbookServiceName(service.name));
+  const visibleServices = services;
   const recurringServices = visibleServices.filter((service) => service.billing_recurrence === "monthly");
   const oneTimeServices = visibleServices.filter((service) => service.billing_recurrence !== "monthly");
   const serviceGroups = [
@@ -358,6 +359,25 @@ function ServiceFormDialog({
     queryKey: ["contract-templates"],
     queryFn: fetchContractTemplates,
   });
+  const { data: pricingParameters } = useQuery({
+    queryKey: ["pricing-parameters"],
+    queryFn: fetchPricingParameters,
+  });
+  const calculatedPricing = useMemo(() => {
+    const result = calculatePricing(
+      {
+        serviceType: form.service_type as "team" | "third_party" | "mixed" | "monthly",
+        estimatedHours: Number(form.estimated_hours) || 0,
+        standardDirectCost: Number(form.standard_direct_cost) || 0,
+        recommendedPrice: 0,
+      },
+      pricingParameters,
+    );
+    return {
+      minimumPrice: result.floorPrice,
+      recommendedPrice: result.derived.recommendedPrice,
+    };
+  }, [form.estimated_hours, form.standard_direct_cost, form.service_type, pricingParameters]);
 
   const saveMut = useMutation({
     mutationFn: async () => {
@@ -372,8 +392,8 @@ function ServiceFormDialog({
         estimated_hours: Number(form.estimated_hours) || 0,
         standard_direct_cost: Number(form.standard_direct_cost) || 0,
         current_practiced_price: Number(form.current_practiced_price) || 0,
-        minimum_price: Number(form.minimum_price) || 0,
-        recommended_price: Number(form.recommended_price) || 0,
+        minimum_price: calculatedPricing.minimumPrice,
+        recommended_price: calculatedPricing.recommendedPrice,
         service_type: form.service_type,
         billing_recurrence: form.billing_recurrence,
         price_origin: form.price_origin,
@@ -509,25 +529,48 @@ function ServiceFormDialog({
                 <p className="text-[11px] text-muted-foreground">Use os valores atuais do serviço para alimentar o simulador de propostas.</p>
               </div>
               <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
-                {[
-                  ["estimated_hours", "Horas estimadas"],
-                  ["standard_direct_cost", "Custos diretos padrão"],
-                  ["current_practiced_price", "Preço praticado"],
-                  ["minimum_price", "Preço mínimo calculado"],
-                  ["recommended_price", "Preço recomendado"],
-                ].map(([key, label]) => (
-                  <div key={key} className="space-y-1">
-                    <Label className="text-[10px] text-muted-foreground">{label}</Label>
-                    <Input
-                      type="number"
-                      min="0"
-                      step="0.01"
-                      value={form[key as keyof typeof form] as number}
-                      onChange={(e) => setForm({ ...form, [key]: Number(e.target.value) || 0 })}
-                      className="h-8 text-xs"
-                    />
-                  </div>
-                ))}
+                <div className="space-y-1">
+                  <Label className="text-[10px] text-muted-foreground">Horas estimadas</Label>
+                  <Input
+                    type="number"
+                    min="0"
+                    step="0.01"
+                    value={form.estimated_hours}
+                    onChange={(e) => setForm({ ...form, estimated_hours: Number(e.target.value) || 0 })}
+                    className="h-8 text-xs"
+                  />
+                </div>
+                <div className="space-y-1">
+                  <Label className="text-[10px] text-muted-foreground">Custos diretos padrão</Label>
+                  <Input
+                    type="number"
+                    min="0"
+                    step="0.01"
+                    value={form.standard_direct_cost}
+                    onChange={(e) => setForm({ ...form, standard_direct_cost: Number(e.target.value) || 0 })}
+                    className="h-8 text-xs"
+                  />
+                  <p className="text-[10px] leading-tight text-muted-foreground">Gastos externos previstos para este serviço, além da mão de obra.</p>
+                </div>
+                <div className="space-y-1">
+                  <Label className="text-[10px] text-muted-foreground">Preço praticado</Label>
+                  <Input
+                    type="number"
+                    min="0"
+                    step="0.01"
+                    value={form.current_practiced_price}
+                    onChange={(e) => setForm({ ...form, current_practiced_price: Number(e.target.value) || 0 })}
+                    className="h-8 text-xs"
+                  />
+                </div>
+                <div className="space-y-1">
+                  <Label className="text-[10px] text-muted-foreground">Preço mínimo calculado</Label>
+                  <Input type="number" value={calculatedPricing.minimumPrice} readOnly className="h-8 text-xs bg-muted/40" />
+                </div>
+                <div className="space-y-1">
+                  <Label className="text-[10px] text-muted-foreground">Preço recomendado</Label>
+                  <Input type="number" value={calculatedPricing.recommendedPrice} readOnly className="h-8 text-xs bg-muted/40" />
+                </div>
               </div>
             </div>
 
